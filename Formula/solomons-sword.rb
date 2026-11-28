@@ -14,6 +14,17 @@ class SolomonsSword < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/solomons-sword --version")
-    assert_match "s100a-check", shell_output("#{bin}/solomons-sword --help")
+    facts = {
+      financial_year:    2025,
+      assessable_income: "1000",
+      deductions:        "0",
+      partners:          [
+        { name: "A", residency: "resident", interest_percentage: "50" },
+        { name: "B", residency: "resident", interest_percentage: "50" },
+      ],
+    }.to_json
+    result = JSON.parse(pipe_output("#{bin}/solomons-sword partnership-net-income", facts, 0))
+    assert_equal "1000.00", result["net_income"]
+    assert_equal %w[500.00 500.00], result["partners"].map { |partner| partner["assessable_income"] }
   end
 end

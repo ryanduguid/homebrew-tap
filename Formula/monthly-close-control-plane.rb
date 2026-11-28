@@ -14,6 +14,9 @@ class MonthlyCloseControlPlane < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/close-control --version")
-    assert_match "reconcile", shell_output("#{bin}/close-control --help")
+    # The demo writes fabricated inputs and reviews them.
+    assert_match "close-control: REVIEW", shell_output("#{bin}/close-control demo --output demo")
+    assert_path_exists testpath/"demo/pack/close-review-pack.json"
+    assert_path_exists testpath/"demo/pack/exceptions.csv"
   end
 end

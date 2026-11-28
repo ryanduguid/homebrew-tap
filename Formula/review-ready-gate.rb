@@ -14,6 +14,11 @@ class ReviewReadyGate < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/review-ready --version")
-    assert_match "gate", shell_output("#{bin}/review-ready --help")
+    # An empty BAS pack is refused with findings, not passed.
+    (testpath/"pack").mkpath
+    output = shell_output("#{bin}/review-ready gate --profile bas --pack pack --output out", 2)
+    assert_match "review-ready: NOT_READY", output
+    assert_path_exists testpath/"out/readiness-pack.json"
+    assert_path_exists testpath/"out/findings.csv"
   end
 end

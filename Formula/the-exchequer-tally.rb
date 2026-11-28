@@ -14,6 +14,14 @@ class TheExchequerTally < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/the-exchequer-tally --version")
-    assert_match "dist-statement", shell_output("#{bin}/the-exchequer-tally --help")
+    facts = {
+      financial_year:      2027,
+      aggregated_turnover: "1000000",
+      assessable_income:   "500000",
+      passive_income:      "100000",
+    }.to_json
+    result = JSON.parse(pipe_output("#{bin}/the-exchequer-tally corporate-tax", facts, 0))
+    assert_equal "0.250", result["applicable_rate"]
+    assert result["is_base_rate_entity"]
   end
 end
