@@ -4,6 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Weekly, every formula: catches an upstream asset or Homebrew change.
+    - cron: "23 20 * * 1"
   workflow_dispatch:
 
 permissions:
@@ -46,9 +49,14 @@ jobs:
           brew tap ryanduguid/tap "$GITHUB_WORKSPACE"
           brew trust ryanduguid/tap
 
+      - name: Check formula style
+        run: brew style ryanduguid/tap
+
       - name: Audit, install and test changed or all formulae
         env:
           EVENT_NAME: ${{ github.event_name }}
+          # The workflow's own read-only token, for the online audit's GitHub API calls.
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
@@ -61,10 +69,10 @@ jobs:
               done < <(git diff --name-only "$BASE_SHA" HEAD -- 'Formula/*.rb')
               # Retest each formula that depends on a changed one.
               for name in "${formulae[@]}"; do
-                for path in $(grep -l "depends_on \"$name\"" Formula/*.rb); do
+                while IFS= read -r path; do
                   dependent="$(basename "$path" .rb)"
                   [[ " ${formulae[*]} " == *" $dependent "* ]] || formulae+=("$dependent")
-                done
+                done < <(grep -l "depends_on \"$name\"" Formula/*.rb || true)
               done
             fi
           fi
@@ -75,7 +83,7 @@ jobs:
           fi
           for name in "${formulae[@]}"; do
             echo "=== Auditing $name ==="
-            brew audit --strict --formula "ryanduguid/tap/$name"
+            brew audit --strict --online --formula "ryanduguid/tap/$name"
             install_flags=(--verbose)
             need_source=true
             if grep -qE '^[[:space:]]*bottle do$' "Formula/${name}.rb"; then

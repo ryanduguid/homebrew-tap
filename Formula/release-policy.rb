@@ -15,6 +15,21 @@ class ReleasePolicy < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/release-policy --version")
-    assert_match "init", shell_output("#{bin}/release-policy --help")
+    system "git", "init", "--quiet"
+    (testpath/"VERSION").write "1.0.0\n"
+    (testpath/".github/workflows/ci.yml").write <<~YAML
+      name: ci
+      on: push
+      jobs:
+        test:
+          runs-on: ubuntu-latest
+          steps:
+            - run: "true"
+    YAML
+    args = %w[init --family archive --artifact-stem demo]
+    system bin/"release-policy", *args, "--required-check", ".github/workflows/ci.yml: test"
+    workflow = (testpath/".github/workflows/release.yml").read
+    assert_match %r{uses: ryanduguid/release-policy/\.github/workflows/release-archive\.yml@\h{40}}, workflow
+    assert_match ".github/workflows/ci.yml: test", workflow
   end
 end

@@ -31,6 +31,27 @@ brew install ryanduguid/tap/ozzit
 
 ## Maintenance
 
+The `Test Homebrew formulae` workflow runs on macOS and Linux for each pull request and push to `main` (the formulae a pull request changes, plus their dependents), and for every formula each Monday and on manual dispatch. To run the same checks locally:
+
+```sh
+brew tap ryanduguid/tap
+brew style ryanduguid/tap
+brew audit --strict --online --formula ryanduguid/tap/<formula>
+brew install --build-from-source ryanduguid/tap/<formula>   # or from its bottle, where it has one
+brew test ryanduguid/tap/<formula>
+```
+
+| Formula | Version | Tested in CI |
+| --- | --- | --- |
+| `ozzit` | 3.8.0 | Yes: `ozzit verify_workbook` on the installed workbook |
+| `australian-tax-calculators` | 1.4.0 | Yes: `--version`, and `gst` on a $1,100 GST-inclusive amount gives $100 GST |
+| `aus-accounting-mcp` | 0.13.0 | Yes: MCP `initialize` reports the version, and a GST tool call gives $100 GST |
+| `solomons-sword` | 1.0.0 | Yes: `--version`, and `partnership-net-income` splits $1,000 between 2 equal partners |
+| `the-exchequer-tally` | 1.0.0 | Yes: `--version`, and `corporate-tax` gives a base rate entity 25% |
+| `review-ready-gate` | 1.1.0 | Yes: `--version`, and `gate` refuses an empty BAS pack as not ready |
+| `monthly-close-control-plane` | 1.2.0 | Yes: `--version`, and `demo` writes and reviews its fabricated close pack |
+| `release-policy` | 0.5.0 | Yes: `--version`, and `init` writes a release workflow pinned to a commit |
+
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins (1.4.0 for 0.13.0), so bump the 2 together; CI retests a formula's dependents when it changes.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
