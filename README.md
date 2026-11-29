@@ -1,4 +1,19 @@
-# Homebrew Tap for Ryan Duguid
+<p align="center">
+  <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: light)" srcset=".github/assets/banner-phone-light.svg">
+    <source media="(max-width: 600px)" srcset=".github/assets/banner-phone.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
+    <img src=".github/assets/banner.svg" width="100%" alt="Homebrew Tap. Homebrew formulae for Ryan Duguid's tools. Pixel art of a red toolbox with tools sticking out of it beside the Homebrew Tap wordmark in slab-serif block letters.">
+  </picture>
+</p>
+
+<div align="center">
+
+[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml)
+
+[Install](#install) · [Available formulae](#available-formulae) · [Maintenance](#maintenance) · [Licence](#licence)
+
+</div>
 
 Homebrew formulae and prebuilt bottles for tools published by Ryan Duguid.
 
@@ -59,3 +74,7 @@ brew test ryanduguid/tap/<formula>
 ## Licence
 
 Formula definitions in this tap are licensed under the [Apache License, Version 2.0](LICENSE). Each installed formula carries the licence of its upstream release.
+
+---
+
+<p align="center"><sub>Hello, friend: brew tap, brew install, brew test.<br>Made in Newcastle, Australia by <a href="https://duguid.com.au/">Ryan Duguid</a>.</sub></p>
