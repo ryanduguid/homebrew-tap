@@ -60,15 +60,19 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          # macOS ships bash 3.2, where expanding an empty array under set -u is an
+          # error: every expansion below is guarded with the ${arr[@]+...} form.
           formulae=()
+          test_all=true
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
             if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml; then
+              test_all=false
               while IFS= read -r path; do
                 [ -f "$path" ] && formulae+=("$(basename "$path" .rb)")
               done < <(git diff --name-only "$BASE_SHA" HEAD -- 'Formula/*.rb')
               # Retest each formula that depends on a changed one.
-              for name in "${formulae[@]}"; do
+              for name in ${formulae[@]+"${formulae[@]}"}; do
                 while IFS= read -r path; do
                   dependent="$(basename "$path" .rb)"
                   [[ " ${formulae[*]} " == *" $dependent "* ]] || formulae+=("$dependent")
@@ -76,10 +80,14 @@ jobs:
               done
             fi
           fi
-          if [ "${#formulae[@]}" -eq 0 ]; then
+          if [ "$test_all" = "true" ]; then
             for f in Formula/*.rb; do
               formulae+=("$(basename "$f" .rb)")
             done
+          fi
+          if [ -z "${formulae[*]-}" ]; then
+            echo "No formula changed: nothing to audit, install or test."
+            exit 0
           fi
           for name in "${formulae[@]}"; do
             echo "=== Auditing $name ==="
