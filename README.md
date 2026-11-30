@@ -71,6 +71,8 @@ brew test ryanduguid/tap/<formula>
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins (1.4.0 for 0.13.0), so bump the 2 together; CI retests a formula's dependents when it changes.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
 
+Changes are listed in [CHANGELOG.md](CHANGELOG.md). To contribute, read the [contributing guide](https://github.com/ryanduguid/.github/blob/main/CONTRIBUTING.md); to report a vulnerability, follow the [security policy](https://github.com/ryanduguid/.github/blob/main/SECURITY.md).
+
 ## Licence
 
 Formula definitions in this tap are licensed under the [Apache License, Version 2.0](LICENSE). Each installed formula carries the licence of its upstream release.
