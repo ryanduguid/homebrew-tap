@@ -1,0 +1,24 @@
+# Changelog
+
+All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`.
+
+## 2026-11-29
+
+- **Changed:** `monthly-close-control-plane`, `release-policy`, `review-ready-gate`, `solomons-sword` and `the-exchequer-tally`: each `test do` block now runs the tool's real subcommand. No formula version changed.
+
+## 2026-11-26
+
+- **Added:** `aus-accounting-mcp` 0.13.0, built from the PyPI source with its Python resources pinned by sha256. It accepts only the `australian-tax-calculators` version its release pins.
+- **Changed:** `australian-tax-calculators` bumped from 1.3.0 to 1.4.0 to match.
+
+## 2026-11-25
+
+- **Added:** `solomons-sword` 1.0.0, `the-exchequer-tally` 1.0.0, `review-ready-gate` 1.1.0, `monthly-close-control-plane` 1.2.0 and `release-policy` 0.5.0.
+- **Changed:** `australian-tax-calculators` bumped from 1.2.0 to 1.3.0.
+- **Removed:** The bottle block for `australian-tax-calculators` 1.2.0, which the bump made stale. The `bottles-australian-tax-calculators-1.2.0` release remains published.
+
+## 2026-11-24
+
+- **Added:** `ozzit` 3.8.0.
+- **Added:** `australian-tax-calculators` 1.2.0.
+- **Added:** Bottles for `ozzit` 3.8.0 (`arm64_tahoe` and `x86_64_linux`, release `bottles-ozzit-3.8.0`) and for `australian-tax-calculators` 1.2.0 (release `bottles-australian-tax-calculators-1.2.0`).
