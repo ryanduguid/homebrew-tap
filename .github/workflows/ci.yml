@@ -253,6 +253,34 @@ jobs:
           fi
           brew install "${install_flags[@]}" "ryanduguid/tap/$FORMULA"
 
+      - name: Record install receipt
+        id: receipt
+        env:
+          FORMULA: ${{ matrix.formula }}
+        run: |
+          # Record install receipt
+          python3 - <<'PY'
+          import json, os, pathlib, subprocess, sys
+          formula = os.environ["FORMULA"]
+          cellar = pathlib.Path(
+              os.environ.get("HOMEBREW_CELLAR")
+              or subprocess.check_output(["brew", "--cellar"], text=True).strip()
+          ).resolve()
+          matches = sorted((cellar / formula).glob("*/INSTALL_RECEIPT.json"))
+          if len(matches) != 1 or matches[0].is_symlink() or not matches[0].resolve().is_relative_to(cellar):
+              sys.exit(f"Expected 1 non-symlink INSTALL_RECEIPT.json under {cellar} for {formula}, found {len(matches)}")
+          data = json.loads(matches[0].read_text(encoding="utf-8"))
+          poured = data.get("poured_from_bottle")
+          if not isinstance(poured, bool):
+              sys.exit(f"Invalid poured_from_bottle in {matches[0]}: {poured!r}")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"poured={'true' if poured else 'false'}\n")
+          PY
+
+      - name: Note poured from bottle
+        if: ${{ steps.receipt.outputs.poured == 'true' }}
+        run: echo "Bottle poured according to Homebrew INSTALL_RECEIPT.json"
+
       - name: Test formula
         env:
           FORMULA: ${{ matrix.formula }}

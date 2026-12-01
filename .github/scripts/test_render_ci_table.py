@@ -306,6 +306,8 @@ class ReadmeAndCliTests(unittest.TestCase):
                 cle.STYLE_STEP_NAME,
                 cle.AUDIT_STEP_NAME,
                 cle.INSTALL_STEP_NAME,
+                cle.RECEIPT_STEP_NAME,
+                cle.POURED_STEP_NAME,
                 cle.TEST_STEP_NAME,
             )
         }
@@ -323,8 +325,12 @@ class ReadmeAndCliTests(unittest.TestCase):
         """Split selective PRs mark skipped formulae Not run and bind html_url."""
         _, run, rows = self._split_fixture_block()
         self.assertEqual(
-            (rows[0].audit, rows[1].audit),
-            ("Not run (Ubuntu, macOS)", "Pass (Ubuntu, macOS)"),
+            (rows[0].audit, rows[1].audit, rows[1].bottle),
+            (
+                "Not run (Ubuntu, macOS)",
+                "Pass (Ubuntu, macOS)",
+                "`arm64_tahoe`, `x86_64_linux` (poured in CI)",
+            ),
         )
         with self.assertRaises(ValueError):
             rct.render_ci_block(

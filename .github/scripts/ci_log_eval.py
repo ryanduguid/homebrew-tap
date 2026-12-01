@@ -6,7 +6,6 @@ import pathlib
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from urllib.parse import urlparse
 
 EXPECTED_OSES = ("ubuntu-latest", "macos-latest")
@@ -15,6 +14,8 @@ OS_DISPLAY = {"ubuntu-latest": "Ubuntu", "macos-latest": "macOS"}
 STYLE_STEP_NAME = "Check formula style"
 AUDIT_STEP_NAME = "Audit formula"
 INSTALL_STEP_NAME = "Install formula"
+RECEIPT_STEP_NAME = "Record install receipt"
+POURED_STEP_NAME = "Note poured from bottle"
 TEST_STEP_NAME = "Test formula"
 COMBINED_STEP_NAME = "Audit, install and test changed or all formulae"
 AGGREGATOR_STEP_NAME = "Verify OS formula matrix"
@@ -188,24 +189,6 @@ def strip_log_line(raw_line: str) -> str:
     return _TS_RE.sub("", cleaned, count=1)
 
 
-def _split_ts_and_line(raw_line: str) -> tuple[datetime | None, str]:
-    """Extract optional UTC second timestamp and ANSI-stripped log line."""
-    cleaned = _ANSI_RE.sub("", raw_line.rstrip("\r"))
-    match = _TS_RE.match(cleaned)
-    if not match:
-        return None, cleaned
-    ts_dt = datetime.fromisoformat(f"{match.group(1)}+00:00")
-    return ts_dt, cleaned[match.end() :]
-
-
-def _parse_step_ts(raw_ts: str | None) -> datetime | None:
-    """Parse an optional RFC3339 timestamp to UTC second resolution."""
-    if not raw_ts:
-        return None
-    normalized = f"{raw_ts[:-1]}+00:00" if raw_ts.endswith("Z") else raw_ts
-    return datetime.fromisoformat(normalized).astimezone(UTC).replace(microsecond=0)
-
-
 def parse_job_log(log_text: str) -> ParsedLog:
     """Parse exact runtime phase markers from a legacy combined CI job log."""
     saw_no_change = False
@@ -238,34 +221,6 @@ def parse_job_log(log_text: str) -> ParsedLog:
     return ParsedLog(saw_no_change=saw_no_change, order=order, events=events)
 
 
-def _extract_install_poured_bottle(
-    formula_name: str, raw_log: str, install_step: StepOutcome
-) -> str | None:
-    """Read only the Install formula step window to detect bottle pours safely."""
-    start_dt = _parse_step_ts(install_step.started_at)
-    end_dt = _parse_step_ts(install_step.completed_at)
-    state = "pending"
-    for raw_line in raw_log.splitlines():
-        ts_dt, line = _split_ts_and_line(raw_line)
-        if line.startswith("##[group]Run "):
-            if state == "in_install":
-                break
-            if "# Install formula" in line:
-                state = "in_install"
-            continue
-        if state != "in_install":
-            continue
-        if ts_dt is not None and (
-            (start_dt is not None and ts_dt < start_dt)
-            or (end_dt is not None and ts_dt > end_dt)
-        ):
-            continue
-        if match := _POURING_RE.match(line):
-            if match.group(2) == formula_name:
-                return match.group(1)
-    return None
-
-
 def _terminal_outcome(conclusion: str | None) -> str:
     """Map job or step terminal state without guessing a pass."""
     return {
@@ -290,13 +245,33 @@ def _step_label(step: StepOutcome | None, job_conclusion: str | None) -> str:
 def is_split_job(job: JobRecord) -> bool:
     """Return True when job represents a per-formula split matrix job."""
     return job.formula_name is not None or any(
-        name in job.steps for name in (AUDIT_STEP_NAME, INSTALL_STEP_NAME, TEST_STEP_NAME)
+        name in job.steps
+        for name in (
+            AUDIT_STEP_NAME,
+            INSTALL_STEP_NAME,
+            RECEIPT_STEP_NAME,
+            POURED_STEP_NAME,
+            TEST_STEP_NAME,
+        )
     )
 
 
-def _evaluate_split_job(
-    formula: FormulaSpec, job: JobRecord, raw_log: str | None
-) -> FormulaOsResult:
+def _split_bottle_mode(formula: FormulaSpec, job: JobRecord) -> str:
+    """Resolve split-job bottle status strictly from verified receipt step outcomes."""
+    if not formula.bottles:
+        return "source"
+    receipt_step = job.steps.get(RECEIPT_STEP_NAME)
+    poured_step = job.steps.get(POURED_STEP_NAME)
+    if receipt_step is None or poured_step is None:
+        return "unknown"
+    if poured_step.conclusion == "success":
+        return "poured"
+    if poured_step.conclusion == "skipped":
+        return "source fallback"
+    return "unknown"
+
+
+def _evaluate_split_job(formula: FormulaSpec, job: JobRecord) -> FormulaOsResult:
     """Evaluate Audit, Test and Bottle strictly from isolated step conclusions."""
     if job.style_conclusion == "failure":
         return FormulaOsResult("Not run (style failed)", "Not run (style failed)", "not run")
@@ -320,16 +295,16 @@ def _evaluate_split_job(
             "Skipped": "Skipped",
         }.get(inst, f"Not run ({inst.lower()})")
         return FormulaOsResult("Pass", blocked, "not run")
+    receipt_step = job.steps.get(RECEIPT_STEP_NAME)
+    if receipt_step is not None and receipt_step.conclusion != "success":
+        rcpt = _step_label(receipt_step, job.conclusion)
+        blocked = {
+            "Fail": "Not run (receipt failed)",
+            "Skipped": "Skipped",
+        }.get(rcpt, f"Not run ({rcpt.lower()})")
+        return FormulaOsResult("Pass", blocked, "unknown")
     test = _step_label(job.steps.get(TEST_STEP_NAME), job.conclusion)
-    if not formula.bottles:
-        bottle_mode = "source"
-    elif raw_log is None:
-        bottle_mode = "unknown"
-    elif _extract_install_poured_bottle(formula.name, raw_log, install_step):
-        bottle_mode = "poured"
-    else:
-        bottle_mode = "source fallback"
-    return FormulaOsResult("Pass", test, bottle_mode)
+    return FormulaOsResult("Pass", test, _split_bottle_mode(formula, job))
 
 
 def _evaluate_missing_log(conclusion: str | None) -> FormulaOsResult:
@@ -367,10 +342,10 @@ def _bottle_mode_for_event(formula: FormulaSpec, ev: FormulaEvents) -> str:
     """Determine how a formula was installed in CI from its legacy log events."""
     if not ev.install_started:
         return "not run"
-    if ev.poured_bottle:
-        return "poured"
     if "--build-from-source" in ev.install_flags:
         return "source fallback" if formula.bottles else "source"
+    if ev.poured_bottle:
+        return "poured"
     return "bottle"
 
 
@@ -432,5 +407,5 @@ def evaluate_formula_os(
     if job.status != "completed":
         return FormulaOsResult("Pending", "Pending", "pending")
     if is_split_job(job):
-        return _evaluate_split_job(formula, job, raw_log)
+        return _evaluate_split_job(formula, job)
     return _evaluate_combined_job(formula, job, parsed_log)

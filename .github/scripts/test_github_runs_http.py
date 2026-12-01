@@ -205,9 +205,9 @@ class LiveFetchSecurityTests(unittest.TestCase):
             ),
             mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory),
             mock.patch.object(hs, "MAX_RESPONSE_BYTES", 8),
+            self.assertRaisesRegex(RuntimeError, "Response exceeded"),
         ):
-            with self.assertRaisesRegex(RuntimeError, "Response exceeded"):
-                gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
+            gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
 
 
     def test_live_run_id_rejects_mismatched_provenance(self) -> None:

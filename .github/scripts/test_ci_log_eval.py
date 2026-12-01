@@ -379,6 +379,46 @@ _SPLIT_STEP_CASES = (
         ("Pass", "Unknown", "source"),
     ),
     (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+            cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+            cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+            cle.TEST_STEP_NAME: cle.StepOutcome("success"),
+        },
+        "completed",
+        "success",
+        "success",
+        ("Pass", "Pass", "source"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+            cle.RECEIPT_STEP_NAME: cle.StepOutcome("failure"),
+            cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+            cle.TEST_STEP_NAME: cle.StepOutcome("skipped"),
+        },
+        "completed",
+        "failure",
+        "success",
+        ("Pass", "Not run (receipt failed)", "unknown"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+            cle.RECEIPT_STEP_NAME: cle.StepOutcome("cancelled"),
+        },
+        "completed",
+        "cancelled",
+        "success",
+        ("Pass", "Not run (cancelled)", "unknown"),
+    ),
+    (
         {cle.STYLE_STEP_NAME: cle.StepOutcome("success")},
         "completed",
         "skipped",
@@ -452,73 +492,156 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
             ("Pass", "Not run (unknown)", "bottle"),
         )
 
-    def test_split_job_install_window_pour_isolation(self) -> None:
-        """Split formula jobs ignore pours outside Install step boundaries."""
-        ozzit = _sample_formulas()[1]
-        base_steps = {
-            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
-            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
-            cle.INSTALL_STEP_NAME: cle.StepOutcome(
-                "success", "2026-12-01T10:00:05Z", "2026-12-01T10:00:10Z"
-            ),
-            cle.TEST_STEP_NAME: cle.StepOutcome("success"),
-        }
-        split_ok = cle.JobRecord(
-            200, "ubuntu-latest", "completed", "success", "success", "ozzit", steps=base_steps
+    def test_legacy_build_from_source_beats_spoofed_pouring_stdout(self) -> None:
+        """Legacy combined logs ignore ==> Pouring when --build-from-source was passed."""
+        alpha, ozzit = _sample_formulas()
+        combined_ok = cle.JobRecord(
+            103,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            steps={
+                cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+                cle.COMBINED_STEP_NAME: cle.StepOutcome("success"),
+            },
         )
-        spoofed_test_log = (
-            "2026-12-01T10:00:04Z ##[group]Run # Audit formula\n"
-            "2026-12-01T10:00:05Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
-            "2026-12-01T10:00:06Z ##[group]Run # Install formula\n"
-            "2026-12-01T10:00:04Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
-            "2026-12-01T10:00:07Z ==> Pouring gmp--6.3.0.x86_64_linux.bottle.tar.gz\n"
-            "2026-12-01T10:00:08Z   echo '==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz'\n"
-            "2026-12-01T10:00:12Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
-            "2026-12-01T10:00:13Z ##[group]Run # Test formula\n"
-            "2026-12-01T10:00:14Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz"
+        spoof_src = (
+            "=== Auditing alpha-cli ===\n"
+            "=== Installing alpha-cli (--verbose --build-from-source) ===\n"
+            "==> Pouring alpha-cli-1.0.0.x86_64_linux.bottle.tar.gz\n"
+            "=== Testing alpha-cli ===\n"
+            "=== Auditing ozzit ===\n"
+            "=== Installing ozzit (--verbose --build-from-source) ===\n"
+            "==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
+            "=== Testing ozzit ==="
         )
-        res_fallback = cle.evaluate_formula_os(ozzit, split_ok, None, raw_log=spoofed_test_log)
-        self.assertEqual((res_fallback.audit, res_fallback.test), ("Pass", "Pass"))
-        self.assertEqual(res_fallback.bottle_mode, "source fallback")
+        parsed = cle.parse_job_log(spoof_src)
+        self.assertEqual(
+            cle.evaluate_formula_os(alpha, combined_ok, parsed).bottle_mode, "source"
+        )
+        self.assertEqual(
+            cle.evaluate_formula_os(ozzit, combined_ok, parsed).bottle_mode,
+            "source fallback",
+        )
 
-        real_pour_log = (
+    def test_split_job_receipt_and_pour_step_anti_spoof(self) -> None:
+        """Split formula jobs derive bottle mode only from receipt steps, never stdout."""
+        ozzit = _sample_formulas()[1]
+        spoofed_log = (
             "2026-12-01T10:00:06Z ##[group]Run # Install formula\n"
             "2026-12-01T10:00:08Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
             "2026-12-01T10:00:11Z ##[group]Run # Test formula"
         )
+        base = {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+            cle.TEST_STEP_NAME: cle.StepOutcome("success"),
+        }
+
+        fallback_job = cle.JobRecord(
+            200,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            "ozzit",
+            steps={
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+            },
+        )
+        res_fallback = cle.evaluate_formula_os(ozzit, fallback_job, None, raw_log=spoofed_log)
+        self.assertEqual((res_fallback.audit, res_fallback.test), ("Pass", "Pass"))
+        self.assertEqual(res_fallback.bottle_mode, "source fallback")
+
+        poured_job = cle.JobRecord(
+            201,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            "ozzit",
+            steps={
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("success"),
+            },
+        )
         self.assertEqual(
-            cle.evaluate_formula_os(ozzit, split_ok, None, raw_log=real_pour_log).bottle_mode,
+            cle.evaluate_formula_os(ozzit, poured_job, None, raw_log=None).bottle_mode,
             "poured",
         )
 
-    def test_split_job_missing_log_no_timestamps_and_source_bottle(self) -> None:
-        """Split formula jobs handle missing logs, missing step times and source-only builds."""
-        alpha, ozzit = _sample_formulas()
+        failed_receipt = cle.JobRecord(
+            202,
+            "ubuntu-latest",
+            "completed",
+            "failure",
+            "success",
+            "ozzit",
+            steps={
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("failure"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+                cle.TEST_STEP_NAME: cle.StepOutcome("skipped"),
+            },
+        )
+        res_bad_receipt = cle.evaluate_formula_os(
+            ozzit, failed_receipt, None, raw_log=spoofed_log
+        )
+        self.assertEqual(
+            (res_bad_receipt.audit, res_bad_receipt.test, res_bad_receipt.bottle_mode),
+            ("Pass", "Not run (receipt failed)", "unknown"),
+        )
+
+        for bad_steps in (
+            base,
+            {**base, cle.RECEIPT_STEP_NAME: cle.StepOutcome("success")},
+            {
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("failure"),
+            },
+        ):
+            job_unknown = cle.JobRecord(
+                203, "ubuntu-latest", "completed", "success", "success", "ozzit", steps=bad_steps
+            )
+            with self.subTest(bad_steps=list(bad_steps)):
+                self.assertEqual(
+                    cle.evaluate_formula_os(ozzit, job_unknown, None, raw_log=spoofed_log).bottle_mode,
+                    "unknown",
+                )
+
+    def test_split_job_source_formula_and_receipt_step_detection(self) -> None:
+        """Split formula jobs handle source-only formulae and receipt-step detection."""
+        alpha = _sample_formulas()[0]
         base_steps = {
             name: cle.StepOutcome("success")
             for name in (
                 cle.STYLE_STEP_NAME,
                 cle.AUDIT_STEP_NAME,
                 cle.INSTALL_STEP_NAME,
+                cle.RECEIPT_STEP_NAME,
                 cle.TEST_STEP_NAME,
             )
         }
-        split_no_ts = cle.JobRecord(
-            202, "ubuntu-latest", "completed", "success", "success", "ozzit", steps=base_steps
-        )
-        eof_log = "##[group]Run # Install formula\n==> Building ozzit from source\n"
-        self.assertEqual(
-            cle.evaluate_formula_os(ozzit, split_no_ts, None, raw_log=eof_log).bottle_mode,
-            "source fallback",
-        )
-        self.assertEqual(
-            cle.evaluate_formula_os(ozzit, split_no_ts, None, raw_log=None).bottle_mode,
-            "unknown",
-        )
+        base_steps[cle.POURED_STEP_NAME] = cle.StepOutcome("skipped")
         source_job = cle.JobRecord(
-            201, "ubuntu-latest", "completed", "success", "success", "alpha-cli", steps=base_steps
+            204, "ubuntu-latest", "completed", "success", "success", "alpha-cli", steps=base_steps
         )
         self.assertEqual(cle.evaluate_formula_os(alpha, source_job, None).bottle_mode, "source")
+        receipt_only = cle.JobRecord(
+            205,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            steps={cle.RECEIPT_STEP_NAME: cle.StepOutcome("success")},
+        )
+        self.assertTrue(cle.is_split_job(receipt_only))
 
     def test_split_job_step_failure_cancellation_skip_and_missing_states(self) -> None:
         """Split formula jobs report exact step failure, cancel, skip and missing outcomes."""
