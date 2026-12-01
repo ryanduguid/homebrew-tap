@@ -145,10 +145,15 @@ class ReadmeAndCliTests(unittest.TestCase):
             "| `unknown` | 1.0.0 | Pass | Pass | Source |\n"
             "| `alpha-cli` | 1.0.0 | Pass | Pass | Source\n"
             "`alpha-cli` | 1.0.0 | Pass | Pass | Source |\n"
+            "| ` | 1.0.0 | Pass | Pass | Source |\n"
+            "| `` | 1.0.0 | Pass | Pass | Source |\n"
+            "| ` ` | 1.0.0 | Pass | Pass | Source |\n"
             f"|| `alpha-cli` | 1.0.0 | Pass | Pass | Source ||\n{rct.END_MARKER}"
         )
         errs = rct.check_readme_structure(bad_block, formulas, strict_inventory=True)
-        self.assertGreaterEqual(len(errs), 8)
+        self.assertGreaterEqual(len(errs), 11)
+        self.assertIn("Malformed table row: | ` | 1.0.0 | Pass | Pass | Source |", errs)
+        self.assertIn("Malformed table row: | `` | 1.0.0 | Pass | Pass | Source |", errs)
 
     def test_citation_and_blank_line_validation(self) -> None:
         """Citation trailing text, mismatched run ID and non-blank separator fail."""
@@ -187,8 +192,11 @@ class ReadmeAndCliTests(unittest.TestCase):
         for bad_run in [
             replace(run, name=""),
             replace(run, name="bad`name"),
+            replace(run, name="bad\x1b[31m"),
             replace(run, head_branch="a|b"),
+            replace(run, head_branch="bad\u2028branch"),
             replace(run, event="push\nevil"),
+            replace(run, created_at="2026-12-01\x0b00:00Z"),
             replace(run, html_url=""),
             replace(run, html_url="http://github.com/ryanduguid/homebrew-tap/actions/runs/1"),
             replace(run, html_url="https://github.com/ryanduguid/homebrew-tap/actions/runs/1)"),
@@ -199,6 +207,8 @@ class ReadmeAndCliTests(unittest.TestCase):
             rct.FormulaRow("alpha-cli", "1.0.0|evil", "Pass", "Pass", "Source"),
             rct.FormulaRow("alpha-cli", f"1.0{rct.END_MARKER}", "Pass", "Pass", "Source"),
             rct.FormulaRow("alpha-cli", "1.0.0", "", "Pass", "Source"),
+            rct.FormulaRow("alpha-cli", "1.0.0", "Pass `x`", "Pass", "Source"),
+            rct.FormulaRow("alpha-cli", "1.0.0", "Pass", "Pass `x`", "Source"),
         ]:
             with self.assertRaises(ValueError):
                 rct.render_ci_block(run, [bad_row])
@@ -256,9 +266,7 @@ class ReadmeAndCliTests(unittest.TestCase):
         }
         factory = FakeHttpsConnectionFactory(routes)
         with tempfile.TemporaryDirectory() as tmp:
-            root = pathlib.Path(tmp)
-            fdir, readme, _, _, _ = _write_offline_fixture(root)
-            rct.replace_ci_block(readme.read_text(encoding="utf-8"), "")
+            fdir = _write_offline_fixture(pathlib.Path(tmp))[0]
             with (
                 mock.patch("http.client.HTTPSConnection", side_effect=factory),
                 mock.patch.dict(os.environ, {"GH_TOKEN": "", "GITHUB_TOKEN": "tok-gh"}),

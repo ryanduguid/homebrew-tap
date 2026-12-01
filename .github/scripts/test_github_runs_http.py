@@ -139,8 +139,10 @@ class LiveFetchSecurityTests(unittest.TestCase):
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
         bad_locations = [
             "http://insecure.example/x", "https://user@example.com/x",
-            "https://example.com:8443/x", "https://localhost/x",
-            "https://svc.internal/x", "https://127.0.0.1/x", "https://[::1]/x",
+            "https://example.com:8443/x", "https://example.com:abc/x",
+            "https://localhost/x", "https://localhost./x",
+            "https://svc.internal/x", "https://foo.local./x",
+            "https://127.0.0.1/x", "https://127.0.0.1./x", "https://[::1]/x",
             "https://api.github.com/loop",
         ]
         log_responses = [

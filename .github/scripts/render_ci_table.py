@@ -106,13 +106,15 @@ def build_rows(
 
 
 def _require_safe_text(value: str, field: str, forbid_backtick: bool = True) -> str:
-    """Reject empty or Markdown-breaking values before rendering."""
+    """Reject empty, control or Markdown-breaking values before rendering."""
     if not value:
         raise ValueError(f"{field} must not be empty")
-    bad_tokens = ["\r", "\n", "|", START_MARKER, END_MARKER]
+    bad_tokens = ["|", START_MARKER, END_MARKER]
     if forbid_backtick:
         bad_tokens.append("`")
-    if any(token in value for token in bad_tokens):
+    if any(ord(ch) < 32 or ch in "\x7f\x85\u2028\u2029" for ch in value) or any(
+        token in value for token in bad_tokens
+    ):
         raise ValueError(f"Unsafe characters in {field}")
     return value
 
@@ -133,21 +135,22 @@ def render_ci_block(run: RunInfo, rows: list[FormulaRow]) -> str:
     branch = _require_safe_text(run.head_branch, "run.head_branch")
     event = _require_safe_text(run.event, "run.event")
     outcome = _require_safe_text(run.conclusion or run.status, "run.conclusion")
+    created_at = _require_safe_text(run.created_at, "run.created_at")
     html_url = _require_safe_url(run.html_url)
     short_sha = _require_safe_text(
         run.head_sha[:7] if run.head_sha else "unknown", "run.head_sha"
     )
     citation = (
         f"Last verified against [`{run_name}` run #{run.run_number} (`{run.run_id}`)]"
-        f"({html_url}) on `{run.created_at}` "
+        f"({html_url}) on `{created_at}` "
         f"(`{branch}` at `{short_sha}`, event `{event}`, result `{outcome}`)."
     )
     lines = [citation, "", _TABLE_HEADER, _TABLE_SEP]
     for row in rows:
         name = _require_safe_text(row.name, "row.name")
         version = _require_safe_text(row.version, "row.version")
-        audit = _require_safe_text(row.audit, "row.audit", forbid_backtick=False)
-        test = _require_safe_text(row.test, "row.test", forbid_backtick=False)
+        audit = _require_safe_text(row.audit, "row.audit")
+        test = _require_safe_text(row.test, "row.test")
         bottle = _require_safe_text(row.bottle, "row.bottle", forbid_backtick=False)
         lines.append(f"| `{name}` | {version} | {audit} | {test} | {bottle} |")
     return "\n".join(lines)
@@ -188,7 +191,12 @@ def _parse_table_rows(
             cell.strip()
             for cell in row_line.removeprefix("|").removesuffix("|").split("|")
         ]
-        if len(parts) != 5 or not parts[0].startswith("`") or not parts[0].endswith("`"):
+        if (
+            len(parts) != 5
+            or len(parts[0]) < 3
+            or not (parts[0].startswith("`") and parts[0].endswith("`"))
+            or not parts[0][1:-1].strip()
+        ):
             errors.append(f"Malformed table row: {row_line}")
             continue
         if any(not cell for cell in parts):

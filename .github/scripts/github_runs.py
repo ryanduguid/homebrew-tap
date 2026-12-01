@@ -161,6 +161,22 @@ def _github_headers(token: str | None) -> dict[str, str]:
     return headers
 
 
+def _validate_https_host(raw_host: str | None, url: str) -> str:
+    """Validate HTTPS host is non-empty, non-local and not an IP literal."""
+    norm_host = (raw_host or "").lower().rstrip(".")
+    if (
+        not norm_host
+        or norm_host == "localhost"
+        or norm_host.endswith(_DISALLOWED_HOST_SUFFIXES)
+    ):
+        raise RuntimeError(f"Refusing local host in URL: {url}")
+    try:
+        ipaddress.ip_address(norm_host)
+    except ValueError:
+        return norm_host
+    raise RuntimeError(f"Refusing IP literal host in URL: {url}")
+
+
 def _validate_https_url(url: str) -> tuple[str, str]:
     """Validate HTTPS URL, forbidding userinfo, non-443 ports and IP/local hosts."""
     parsed = urlparse(url)
@@ -168,17 +184,15 @@ def _validate_https_url(url: str) -> tuple[str, str]:
         raise RuntimeError(f"Refusing non-HTTPS URL: {url}")
     if parsed.username is not None or parsed.password is not None:
         raise RuntimeError(f"Refusing URL with credentials: {url}")
-    if parsed.port not in (None, 443):
-        raise RuntimeError(f"Refusing non-443 port in URL: {url}")
-    host = (parsed.hostname or "").lower()
-    if not host or host == "localhost" or host.endswith(_DISALLOWED_HOST_SUFFIXES):
-        raise RuntimeError(f"Refusing local host in URL: {url}")
     try:
-        ipaddress.ip_address(host)
-    except ValueError:
-        path = parsed.path or "/"
-        return host, f"{path}?{parsed.query}" if parsed.query else path
-    raise RuntimeError(f"Refusing IP literal host in URL: {url}")
+        port = parsed.port
+    except ValueError as exc:
+        raise RuntimeError(f"Invalid port in URL: {url}") from exc
+    if port not in (None, 443):
+        raise RuntimeError(f"Refusing non-443 port in URL: {url}")
+    norm_host = _validate_https_host(parsed.hostname, url)
+    path = parsed.path or "/"
+    return norm_host, f"{path}?{parsed.query}" if parsed.query else path
 
 
 def _https_get(
