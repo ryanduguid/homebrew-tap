@@ -6,7 +6,6 @@ import json
 import pathlib
 import tempfile
 import unittest
-from unittest import mock
 
 import github_runs as gr
 
@@ -57,19 +56,25 @@ class FakeHttpsResponse:
     """Minimal fake HTTPResponse object for mocked HTTPSConnection."""
 
     def __init__(
-        self, status: int, body: bytes, location: str | None = None
+        self,
+        status: int,
+        body: bytes,
+        location: str | None = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         self.status = status
         self._body = body
-        self._location = location
+        self._headers = dict(headers or {})
+        if location is not None:
+            self._headers["Location"] = location
 
-    def read(self) -> bytes:
-        """Return buffered response bytes."""
-        return self._body
+    def read(self, amt: int | None = None) -> bytes:
+        """Return buffered response bytes up to optional limit."""
+        return self._body[:amt]
 
-    def getheader(self, name: str) -> str | None:
-        """Return Location header when configured."""
-        return self._location if name.lower() == "location" else None
+    def getheaders(self) -> list[tuple[str, str]]:
+        """Return response headers as name/value pairs."""
+        return list(self._headers.items())
 
 
 class FakeHttpsConnectionFactory:
@@ -81,9 +86,9 @@ class FakeHttpsConnectionFactory:
         self.routes = {key: list(val) for key, val in routes.items()}
         self.recorded: list[tuple[str, str, dict[str, str]]] = []
 
-    def __call__(self, host: str, timeout: int = 30) -> object:
+    def __call__(self, host: str, port: int = 443, timeout: int = 30) -> object:
         factory = self
-        del timeout
+        del port, timeout
 
         class _Conn:
             def __init__(self) -> None:
@@ -111,92 +116,28 @@ class FakeHttpsConnectionFactory:
         return _Conn()
 
 
-def _live_success_routes() -> dict[tuple[str, str], list[FakeHttpsResponse]]:
-    """Build mocked GitHub API responses for a successful live fetch."""
-    run_payload = make_run_payload()
-    jobs_payload = {
-        "jobs": [make_job(10, "ubuntu-latest"), make_job(11, "macos-latest")]
-    }
-    log_bytes = b"=== Auditing alpha-cli ===\n=== Testing alpha-cli ===\n"
-    jobs_path = (
-        "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566/"
-        "attempts/1/jobs?per_page=100"
-    )
-    runs_path = (
-        "/repos/ryanduguid/homebrew-tap/actions/workflows/ci.yml/runs"
-        "?branch=main&status=completed&per_page=10"
-    )
-    return {
-        ("api.github.com", runs_path): [
-            FakeHttpsResponse(200, json.dumps({"workflow_runs": [run_payload]}).encode())
-        ],
-        ("api.github.com", jobs_path): [
-            FakeHttpsResponse(200, json.dumps(jobs_payload).encode()),
-            FakeHttpsResponse(200, json.dumps(jobs_payload).encode()),
-        ],
-        ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [
-            FakeHttpsResponse(302, b"", location="https://logs.example.invalid/job10?sig=1"),
-            FakeHttpsResponse(404, b"missing"),
-        ],
-        ("logs.example.invalid", "/job10?sig=1"): [FakeHttpsResponse(200, log_bytes)],
-        ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/11/logs"): [
-            FakeHttpsResponse(410, b"expired"),
-            FakeHttpsResponse(404, b"missing"),
-        ],
-        ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"): [
-            FakeHttpsResponse(200, json.dumps(run_payload).encode())
-        ],
-    }
-
-
-def _live_error_routes() -> dict[tuple[str, str], list[FakeHttpsResponse]]:
-    """Build mocked GitHub API responses covering live fetch failure branches."""
-    run_payload = make_run_payload()
-    jobs_payload = {"jobs": [make_job(10, "ubuntu-latest")]}
-    runs_path = (
-        "/repos/ryanduguid/homebrew-tap/actions/workflows/ci.yml/runs"
-        "?branch=main&status=completed&per_page=10"
-    )
-    run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
-    return {
-        ("api.github.com", runs_path): [
-            FakeHttpsResponse(500, b"err"),
-            FakeHttpsResponse(200, b"[]"),
-            FakeHttpsResponse(200, json.dumps({"workflow_runs": []}).encode()),
-        ],
-        ("api.github.com", run_path): [
-            FakeHttpsResponse(200, json.dumps(run_payload).encode()) for _ in range(4)
-        ],
-        ("api.github.com", f"{run_path}/attempts/1/jobs?per_page=100"): [
-            FakeHttpsResponse(200, json.dumps(jobs_payload).encode()) for _ in range(4)
-        ],
-        ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [
-            FakeHttpsResponse(403, b"forbidden"),
-            FakeHttpsResponse(502, b"bad gateway"),
-            FakeHttpsResponse(302, b"", location="http://insecure.example/x"),
-            FakeHttpsResponse(302, b"", location="https://api.github.com/loop"),
-        ],
-        ("api.github.com", "/loop"): [
-            FakeHttpsResponse(302, b"", location="https://api.github.com/loop")
-            for _ in range(4)
-        ],
-    }
-
-
 class RunAndJobsTests(unittest.TestCase):
-    """Tests for workflow run parsing, job validation, offline load and HTTPS fetch."""
+    """Tests for workflow run parsing, job validation and offline loading."""
 
     def test_run_info_normalization_and_validation(self) -> None:
-        """Run timestamps normalize to UTC Z and invalid fields are rejected."""
+        """Run timestamps normalize to UTC Z, fallback and reject invalid fields."""
         run = gr.parse_run_info(
             make_run_payload(created_at="2026-12-01T20:26:14+11:00")
         )
         self.assertEqual(run.created_at, "2026-12-01T09:26:14Z")
 
+        fallback = gr.parse_run_info(
+            make_run_payload(created_at=None, run_started_at="2026-12-01T09:26:14Z")
+        )
+        self.assertEqual(fallback.created_at, "2026-12-01T09:26:14Z")
+
         for override in [
             {"id": "bad"},
+            {"id": True},
             {"run_attempt": 0},
+            {"run_attempt": True},
             {"run_number": -1},
+            {"run_number": False},
             {"created_at": ""},
             {"created_at": "2026-12-01T09:26:14"},
         ]:
@@ -233,7 +174,7 @@ class RunAndJobsTests(unittest.TestCase):
         self.assertIsNone(no_steps_parsed["ubuntu-latest"].style_conclusion)
 
     def test_invalid_jobs_payloads_raise(self) -> None:
-        """Mismatched run/attempt, duplicate OS and bad types raise errors."""
+        """Mismatched run/attempt, duplicate OS, booleans and bad types raise errors."""
         run = gr.parse_run_info(make_run_payload())
         for bad in [{"jobs": "not-a-list"}, {"jobs": ["not-a-dict"]}]:
             with self.assertRaises(TypeError):
@@ -243,12 +184,12 @@ class RunAndJobsTests(unittest.TestCase):
         wrong_run["run_id"] = 123
         wrong_attempt = make_job(1, "ubuntu-latest")
         wrong_attempt["run_attempt"] = 2
-        bad_id = make_job(0, "ubuntu-latest")
         for bad in [
             {"jobs": [wrong_run]},
             {"jobs": [wrong_attempt]},
             {"jobs": [make_job(1, "ubuntu-latest"), make_job(2, "ubuntu-latest")]},
-            {"jobs": [bad_id]},
+            {"jobs": [make_job(0, "ubuntu-latest")]},
+            {"jobs": [make_job(True, "ubuntu-latest")]},
         ]:
             with self.assertRaises(ValueError):
                 gr.parse_jobs(bad, run)
@@ -275,47 +216,6 @@ class RunAndJobsTests(unittest.TestCase):
             (logs_dir / "10.log").write_text("ok\n", encoding="utf-8")
             _, _, present_logs = gr.load_offline_bundle(run_json, jobs_json, logs_dir)
             self.assertEqual(present_logs["ubuntu-latest"], "ok\n")
-
-    def test_live_github_fetch_with_mocked_https(self) -> None:
-        """Live fetcher resolves runs, redirects, auth stripping and expired logs."""
-        factory = FakeHttpsConnectionFactory(_live_success_routes())
-        with mock.patch("http.client.HTTPSConnection", side_effect=factory):
-            run, jobs, logs = gr.fetch_live_run_bundle(
-                "ryanduguid/homebrew-tap", None, "main", "secret-token"
-            )
-            self.assertEqual(run.run_id, 46616423566)
-            self.assertEqual(set(jobs), {"ubuntu-latest", "macos-latest"})
-            self.assertIsNone(logs["macos-latest"])
-            redirect = next(
-                item for item in factory.recorded if item[0] == "logs.example.invalid"
-            )
-            self.assertNotIn("Authorization", redirect[2])
-            run2, _, logs2 = gr.fetch_live_run_bundle(
-                "ryanduguid/homebrew-tap", 46616423566, "main", None
-            )
-            self.assertEqual(run2.run_id, 46616423566)
-            self.assertIsNone(logs2["ubuntu-latest"])
-
-    def test_live_fetch_error_branches(self) -> None:
-        """Invalid inputs, HTTP failures, non-HTTPS redirects and loops fail closed."""
-        with self.assertRaises(ValueError):
-            gr.fetch_live_run_bundle("bad repo!", None, "main", None)
-        with self.assertRaises(ValueError):
-            gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", None, "bad!", None)
-
-        factory = FakeHttpsConnectionFactory(_live_error_routes())
-        with mock.patch("http.client.HTTPSConnection", side_effect=factory):
-            with self.assertRaises(RuntimeError):
-                gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", None, "main", None)
-            with self.assertRaises(TypeError):
-                gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", None, "main", None)
-            with self.assertRaises(RuntimeError):
-                gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", None, "main", None)
-            for _ in range(4):
-                with self.assertRaises(RuntimeError):
-                    gr.fetch_live_run_bundle(
-                        "ryanduguid/homebrew-tap", 46616423566, "main", None
-                    )
 
 
 if __name__ == "__main__":

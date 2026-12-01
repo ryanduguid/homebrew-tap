@@ -11,6 +11,7 @@ import runpy
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import ci_log_eval as cle
@@ -32,26 +33,18 @@ def _write_offline_fixture(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
     fdir = root / "Formula"
     fdir.mkdir()
     (fdir / "alpha-cli.rb").write_text(
-        'class AlphaCli < Formula\n'
-        '  url "https://example.com/alpha-cli-1.0.0.tar.gz"\nend\n',
+        'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-1.0.0.tar.gz"\nend\n',
         encoding="utf-8",
     )
     (fdir / "ozzit.rb").write_text(
-        'class Ozzit < Formula\n'
-        '  url "https://example.com/v3.8.0.tar.gz"\n'
-        '  bottle do\n'
+        f'class Ozzit < Formula\n  url "https://example.com/v3.8.0.tar.gz"\n  bottle do\n'
         f'    sha256 arm64_tahoe: "{"a" * 64}"\n'
-        f'    sha256 x86_64_linux: "{"b" * 64}"\n'
-        '  end\nend\n',
+        f'    sha256 x86_64_linux: "{"b" * 64}"\n  end\nend\n',
         encoding="utf-8",
     )
     readme = root / "README.md"
-    readme.write_text(
-        f"# Tap\n{rct.START_MARKER}\nstale\n{rct.END_MARKER}\n", encoding="utf-8"
-    )
-    run_json = root / "run.json"
-    jobs_json = root / "jobs.json"
-    logs_dir = root / "logs"
+    readme.write_text(f"# Tap\n{rct.START_MARKER}\nstale\n{rct.END_MARKER}\n", encoding="utf-8")
+    run_json, jobs_json, logs_dir = root / "run.json", root / "jobs.json", root / "logs"
     logs_dir.mkdir()
     run_json.write_text(
         json.dumps(make_run_payload(head_sha="", conclusion=None, status="completed")),
@@ -64,11 +57,9 @@ def _write_offline_fixture(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
     sample_log = (
         "=== Auditing alpha-cli ===\n"
         "=== Installing alpha-cli (--verbose --build-from-source) ===\n"
-        "=== Testing alpha-cli ===\n"
-        "=== Auditing ozzit ===\n"
+        "=== Testing alpha-cli ===\n=== Auditing ozzit ===\n"
         "=== Installing ozzit (--verbose) ===\n"
-        "==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
-        "=== Testing ozzit ===\n"
+        "==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n=== Testing ozzit ===\n"
     )
     (logs_dir / "10.log").write_text(sample_log, encoding="utf-8")
     (logs_dir / "11.log").write_text(sample_log, encoding="utf-8")
@@ -88,25 +79,20 @@ class ReadmeAndCliTests(unittest.TestCase):
         ]
         run = gr.parse_run_info(make_run_payload())
         jobs = gr.parse_jobs(
-            {"jobs": [make_job(10, "ubuntu-latest"), make_job(11, "macos-latest")]},
-            run,
+            {"jobs": [make_job(10, "ubuntu-latest"), make_job(11, "macos-latest")]}, run
         )
         ubuntu_log = (
             "=== Auditing alpha-cli ===\n"
             "=== Installing alpha-cli (--verbose --build-from-source) ===\n"
-            "=== Testing alpha-cli ===\n"
-            "=== Auditing ozzit ===\n"
-            "=== Installing ozzit (--verbose --build-from-source) ===\n"
-            "=== Testing ozzit ==="
+            "=== Testing alpha-cli ===\n=== Auditing ozzit ===\n"
+            "=== Installing ozzit (--verbose --build-from-source) ===\n=== Testing ozzit ==="
         )
         macos_log = (
             "=== Auditing alpha-cli ===\n"
             "=== Installing alpha-cli (--verbose --build-from-source) ===\n"
-            "=== Testing alpha-cli ===\n"
-            "=== Auditing ozzit ===\n"
+            "=== Testing alpha-cli ===\n=== Auditing ozzit ===\n"
             "=== Installing ozzit (--verbose) ===\n"
-            "==> Pouring ozzit-3.8.0.arm64_tahoe.bottle.tar.gz\n"
-            "=== Testing ozzit ==="
+            "==> Pouring ozzit-3.8.0.arm64_tahoe.bottle.tar.gz\n=== Testing ozzit ==="
         )
         rows = rct.build_rows(
             formulas, jobs, {"ubuntu-latest": ubuntu_log, "macos-latest": macos_log}
@@ -117,7 +103,6 @@ class ReadmeAndCliTests(unittest.TestCase):
             rows[1].bottle,
             "`arm64_tahoe`, `x86_64_linux` (Ubuntu source fallback, macOS poured)",
         )
-
         u_job = cle.JobRecord(7, "ubuntu-latest", "completed", "success", "success")
         m_job = cle.JobRecord(9, "macos-latest", "completed", "cancelled", "success")
         mixed_rows = rct.build_rows(
@@ -132,11 +117,8 @@ class ReadmeAndCliTests(unittest.TestCase):
         """Current repository README passes structural check."""
         code = rct.main(
             [
-                "--formula-dir",
-                str(REPO_ROOT / "Formula"),
-                "--readme",
-                str(REPO_ROOT / "README.md"),
-                "--check-readme",
+                "--formula-dir", str(REPO_ROOT / "Formula"),
+                "--readme", str(REPO_ROOT / "README.md"), "--check-readme",
             ]
         )
         self.assertEqual(code, 0)
@@ -151,27 +133,75 @@ class ReadmeAndCliTests(unittest.TestCase):
             rct.replace_ci_block("no markers", "x")
         with self.assertRaises(ValueError):
             rct.replace_ci_block(f"{rct.END_MARKER}\n{rct.START_MARKER}", "x")
-
         self.assertEqual(len(rct.check_readme_structure("missing", formulas)), 1)
         self.assertEqual(
-            rct.check_readme_structure(
-                f"{rct.START_MARKER}\nshort\n{rct.END_MARKER}", formulas
-            ),
+            rct.check_readme_structure(f"{rct.START_MARKER}\nshort\n{rct.END_MARKER}", formulas),
             ["CI table block is incomplete"],
         )
         bad_block = (
-            f"{rct.START_MARKER}\n"
-            "bad citation\n\n"
-            "| Wrong | Header |\n"
-            "| --- | --- |\n"
-            "malformed\n"
-            "| `ozzit` | 3.8.0 | | Pass | Source |\n"
+            f"{rct.START_MARKER}\nbad citation\n\n| Wrong | Header |\n| --- | --- |\n"
+            "malformed\n| `ozzit` | 3.8.0 | | Pass | Source |\n"
             "| `alpha-cli` | 1.0.0 | Pass | Pass | Source |\n"
             "| `unknown` | 1.0.0 | Pass | Pass | Source |\n"
-            f"{rct.END_MARKER}"
+            "| `alpha-cli` | 1.0.0 | Pass | Pass | Source\n"
+            "`alpha-cli` | 1.0.0 | Pass | Pass | Source |\n"
+            f"|| `alpha-cli` | 1.0.0 | Pass | Pass | Source ||\n{rct.END_MARKER}"
         )
         errs = rct.check_readme_structure(bad_block, formulas, strict_inventory=True)
-        self.assertGreaterEqual(len(errs), 5)
+        self.assertGreaterEqual(len(errs), 8)
+
+    def test_citation_and_blank_line_validation(self) -> None:
+        """Citation trailing text, mismatched run ID and non-blank separator fail."""
+        formulas = [cle.FormulaSpec(name="alpha-cli", version="1.0.0", bottles=())]
+        valid_url = "https://github.com/ryanduguid/homebrew-tap/actions/runs/46616423566"
+        good_head = (
+            f"Last verified against [`Test Homebrew formulae` run #37 (`46616423566`)]"
+            f"({valid_url}) on `2026-12-01T09:26:14Z` "
+            "(`main` at `da2d4a6`, event `schedule`, result `success`)."
+        )
+        tail = (
+            "| Formula | Version | Audit | Test | Bottle |\n| --- | --- | --- | --- | --- |\n"
+            f"| `alpha-cli` | 1.0.0 | Pass | Pass | Source |\n{rct.END_MARKER}"
+        )
+        self.assertIn(
+            "Missing blank line between citation and CI table header",
+            rct.check_readme_structure(
+                f"{rct.START_MARKER}\n{good_head}\nnot-blank\n{tail}", formulas
+            ),
+        )
+        for bad_cite in [
+            f"{good_head} trailing",
+            good_head.replace("runs/46616423566", "runs/999999"),
+        ]:
+            self.assertIn(
+                "Missing or malformed run citation line",
+                rct.check_readme_structure(
+                    f"{rct.START_MARKER}\n{bad_cite}\n\n{tail}", formulas
+                ),
+            )
+
+    def test_render_ci_block_rejects_unsafe_fields(self) -> None:
+        """Rendering rejects empty, non-HTTPS or Markdown-breaking run/row values."""
+        run = gr.parse_run_info(make_run_payload())
+        row = rct.FormulaRow("alpha-cli", "1.0.0", "Pass", "Pass", "Source only")
+        for bad_run in [
+            replace(run, name=""),
+            replace(run, name="bad`name"),
+            replace(run, head_branch="a|b"),
+            replace(run, event="push\nevil"),
+            replace(run, html_url=""),
+            replace(run, html_url="http://github.com/ryanduguid/homebrew-tap/actions/runs/1"),
+            replace(run, html_url="https://github.com/ryanduguid/homebrew-tap/actions/runs/1)"),
+        ]:
+            with self.assertRaises(ValueError):
+                rct.render_ci_block(bad_run, [row])
+        for bad_row in [
+            rct.FormulaRow("alpha-cli", "1.0.0|evil", "Pass", "Pass", "Source"),
+            rct.FormulaRow("alpha-cli", f"1.0{rct.END_MARKER}", "Pass", "Pass", "Source"),
+            rct.FormulaRow("alpha-cli", "1.0.0", "", "Pass", "Source"),
+        ]:
+            with self.assertRaises(ValueError):
+                rct.render_ci_block(run, [bad_row])
 
     def test_offline_cli_modes_and_entrypoint(self) -> None:
         """Offline bundle handles stdout, --write, --check, --check-readme and __main__."""
@@ -184,7 +214,8 @@ class ReadmeAndCliTests(unittest.TestCase):
 
             out = io.StringIO()
             no_logs = [
-                "--formula-dir", str(fdir), "--run-json", str(run_json), "--jobs-json", str(jobs_json)
+                "--formula-dir", str(fdir), "--run-json", str(run_json),
+                "--jobs-json", str(jobs_json),
             ]
             with contextlib.redirect_stdout(out):
                 self.assertEqual(rct.main(no_logs), 0)
@@ -210,15 +241,14 @@ class ReadmeAndCliTests(unittest.TestCase):
 
     def test_cli_live_mode_and_main_guard(self) -> None:
         """CLI live --run-id mode and python __main__ guard work end-to-end."""
-        run_payload = make_run_payload()
-        jobs_payload = {"jobs": [make_job(10, "ubuntu-latest")]}
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
+        jobs_body = json.dumps({"jobs": [make_job(10, "ubuntu-latest")]}).encode()
         routes = {
             ("api.github.com", run_path): [
-                FakeHttpsResponse(200, json.dumps(run_payload).encode())
+                FakeHttpsResponse(200, json.dumps(make_run_payload()).encode())
             ],
             ("api.github.com", f"{run_path}/attempts/1/jobs?per_page=100"): [
-                FakeHttpsResponse(200, json.dumps(jobs_payload).encode())
+                FakeHttpsResponse(200, jobs_body)
             ],
             ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [
                 FakeHttpsResponse(404, b"missing")
@@ -231,26 +261,23 @@ class ReadmeAndCliTests(unittest.TestCase):
             rct.replace_ci_block(readme.read_text(encoding="utf-8"), "")
             with (
                 mock.patch("http.client.HTTPSConnection", side_effect=factory),
-                mock.patch.dict(os.environ, {"GH_TOKEN": "tok"}, clear=False),
+                mock.patch.dict(os.environ, {"GH_TOKEN": "", "GITHUB_TOKEN": "tok-gh"}),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
                 code = rct.main(["--formula-dir", str(fdir), "--run-id", "46616423566"])
             self.assertEqual(code, 0)
+            self.assertEqual(factory.recorded[0][2].get("Authorization"), "Bearer tok-gh")
 
-            argv = [
-                str(SCRIPT_DIR / "render_ci_table.py"),
-                "--formula-dir",
-                str(REPO_ROOT / "Formula"),
-                "--readme",
-                str(REPO_ROOT / "README.md"),
-                "--check-readme",
-            ]
-            with mock.patch.object(sys, "argv", argv):
-                with self.assertRaises(SystemExit) as ctx:
-                    runpy.run_path(
-                        str(SCRIPT_DIR / "render_ci_table.py"), run_name="__main__"
-                    )
-                self.assertEqual(ctx.exception.code, 0)
+    def test_module_main_guard(self) -> None:
+        """Running render_ci_table as __main__ validates repository README."""
+        argv = [
+            str(SCRIPT_DIR / "render_ci_table.py"),
+            "--formula-dir", str(REPO_ROOT / "Formula"),
+            "--readme", str(REPO_ROOT / "README.md"), "--check-readme",
+        ]
+        with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as ctx:
+            runpy.run_path(str(SCRIPT_DIR / "render_ci_table.py"), run_name="__main__")
+        self.assertEqual(ctx.exception.code, 0)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 EXPECTED_OSES = ("ubuntu-latest", "macos-latest")
 OS_DISPLAY = {"ubuntu-latest": "Ubuntu", "macos-latest": "macOS"}
 
-_VERSION_RE = re.compile(r'^\s*version\s+"([^"]+)"', re.MULTILINE)
+_VERSION_RE = re.compile(r'^ {1,2}version\s+"([^"]+)"', re.MULTILINE)
 _URL_RE = re.compile(r'^\s*url\s+"([^"]+)"', re.MULTILINE)
 _BOTTLE_SHA_RE = re.compile(
     r'^\s*sha256\s+(?:cellar:\s+:\w+,\s+)?([a-z0-9_]+):\s+"[0-9a-f]{64}"'
@@ -82,6 +82,11 @@ def _is_dotted_version(token: str) -> bool:
     return len(parts) >= 2 and all(part.isdigit() for part in parts)
 
 
+def _is_prerelease_tag(token: str) -> bool:
+    """Return True for alphanumeric pre-release tags such as rc1 or rc.1."""
+    return all(part.isalnum() for part in token.split("."))
+
+
 def _extract_version_from_url(url: str) -> str:
     """Extract formula version from an upstream archive URL."""
     filename = urlparse(url).path.rsplit("/", 1)[-1]
@@ -96,7 +101,7 @@ def _extract_version_from_url(url: str) -> str:
             continue
         if idx == len(tokens) - 1:
             return candidate
-        if idx == len(tokens) - 2 and tokens[-1].isalnum():
+        if idx == len(tokens) - 2 and _is_prerelease_tag(tokens[-1]):
             return f"{candidate}-{tokens[-1]}"
         break
     raise ValueError(f"Could not extract version from formula URL: {url}")
@@ -176,11 +181,7 @@ def parse_job_log(log_text: str) -> ParsedLog:
             current_install = name
         elif match := _POURING_RE.match(line):
             filename, poured_name = match.group(1), match.group(2)
-            if (
-                current_install is not None
-                and poured_name == current_install
-                and not filename.startswith(f"{current_install}--")
-            ):
+            if current_install is not None and poured_name == current_install:
                 events[current_install].poured_bottle = filename
         elif match := _TEST_RE.match(line):
             current_install = None
@@ -258,7 +259,7 @@ def evaluate_formula_os(
     if ev is None:
         return _evaluate_absent_formula(job, parsed_log)
 
-    is_last = parsed_log.order[-1] == formula.name
+    is_last = not parsed_log.order or parsed_log.order[-1] == formula.name
     if ev.install_started:
         audit = "Pass"
     elif not is_last:

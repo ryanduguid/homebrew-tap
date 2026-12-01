@@ -28,8 +28,10 @@ END_MARKER = "<!-- tested-in-ci:end -->"
 
 _CITATION_RE = re.compile(
     r"^Last verified against \[`Test Homebrew formulae` run #(\d+) \(`(\d+)`\)\]"
-    r"\((https://github\.com/[^)]+/actions/runs/\d+)\) "
-    r"on `(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z)`"
+    r"\(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/(\d+)\) "
+    r"on `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z` "
+    r"\(`[A-Za-z0-9_./-]+` at `(?:[0-9a-fA-F]{7,40}|unknown)`, "
+    r"event `[A-Za-z0-9_]+`, result `[A-Za-z0-9_]+`\)\.$"
 )
 _TABLE_HEADER = "| Formula | Version | Audit | Test | Bottle |"
 _TABLE_SEP = "| --- | --- | --- | --- | --- |"
@@ -103,20 +105,51 @@ def build_rows(
     return rows
 
 
+def _require_safe_text(value: str, field: str, forbid_backtick: bool = True) -> str:
+    """Reject empty or Markdown-breaking values before rendering."""
+    if not value:
+        raise ValueError(f"{field} must not be empty")
+    bad_tokens = ["\r", "\n", "|", START_MARKER, END_MARKER]
+    if forbid_backtick:
+        bad_tokens.append("`")
+    if any(token in value for token in bad_tokens):
+        raise ValueError(f"Unsafe characters in {field}")
+    return value
+
+
+def _require_safe_url(url: str) -> str:
+    """Validate run html_url is an HTTPS URL without Markdown injection tokens."""
+    _require_safe_text(url, "run.html_url")
+    if not url.startswith("https://") or any(
+        ch.isspace() or ch in "[]()" for ch in url
+    ):
+        raise ValueError(f"Unsafe run.html_url: {url!r}")
+    return url
+
+
 def render_ci_block(run: RunInfo, rows: list[FormulaRow]) -> str:
     """Render deterministic Markdown section body placed between CI table markers."""
-    short_sha = run.head_sha[:7] if run.head_sha else "unknown"
-    outcome = run.conclusion or run.status
+    run_name = _require_safe_text(run.name, "run.name")
+    branch = _require_safe_text(run.head_branch, "run.head_branch")
+    event = _require_safe_text(run.event, "run.event")
+    outcome = _require_safe_text(run.conclusion or run.status, "run.conclusion")
+    html_url = _require_safe_url(run.html_url)
+    short_sha = _require_safe_text(
+        run.head_sha[:7] if run.head_sha else "unknown", "run.head_sha"
+    )
     citation = (
-        f"Last verified against [`{run.name}` run #{run.run_number} (`{run.run_id}`)]"
-        f"({run.html_url}) on `{run.created_at}` "
-        f"(`{run.head_branch}` at `{short_sha}`, event `{run.event}`, result `{outcome}`)."
+        f"Last verified against [`{run_name}` run #{run.run_number} (`{run.run_id}`)]"
+        f"({html_url}) on `{run.created_at}` "
+        f"(`{branch}` at `{short_sha}`, event `{event}`, result `{outcome}`)."
     )
     lines = [citation, "", _TABLE_HEADER, _TABLE_SEP]
     for row in rows:
-        lines.append(
-            f"| `{row.name}` | {row.version} | {row.audit} | {row.test} | {row.bottle} |"
-        )
+        name = _require_safe_text(row.name, "row.name")
+        version = _require_safe_text(row.version, "row.version")
+        audit = _require_safe_text(row.audit, "row.audit", forbid_backtick=False)
+        test = _require_safe_text(row.test, "row.test", forbid_backtick=False)
+        bottle = _require_safe_text(row.bottle, "row.bottle", forbid_backtick=False)
+        lines.append(f"| `{name}` | {version} | {audit} | {test} | {bottle} |")
     return "\n".join(lines)
 
 
@@ -148,7 +181,13 @@ def _parse_table_rows(
     """Parse Markdown table rows and collect malformed or empty-cell errors."""
     seen: list[str] = []
     for row_line in row_lines:
-        parts = [cell.strip() for cell in row_line.strip("|").split("|")]
+        if not (row_line.startswith("|") and row_line.endswith("|")):
+            errors.append(f"Malformed table row: {row_line}")
+            continue
+        parts = [
+            cell.strip()
+            for cell in row_line.removeprefix("|").removesuffix("|").split("|")
+        ]
         if len(parts) != 5 or not parts[0].startswith("`") or not parts[0].endswith("`"):
             errors.append(f"Malformed table row: {row_line}")
             continue
@@ -156,6 +195,17 @@ def _parse_table_rows(
             errors.append(f"Empty table cell in row: {row_line}")
         seen.append(parts[0][1:-1])
     return seen
+
+
+def _validate_ci_header(lines: list[str], errors: list[str]) -> None:
+    """Validate citation line, blank separator and CI table column headers."""
+    match = _CITATION_RE.match(lines[0])
+    if not match or match.group(2) != match.group(3):
+        errors.append("Missing or malformed run citation line")
+    if lines[1] != "":
+        errors.append("Missing blank line between citation and CI table header")
+    if lines[2] != _TABLE_HEADER or lines[3] != _TABLE_SEP:
+        errors.append("Missing or malformed Tested in CI Markdown table header")
 
 
 def check_readme_structure(
@@ -171,10 +221,7 @@ def check_readme_structure(
     lines = [line.strip() for line in readme_text[start_idx:end_idx].strip().splitlines()]
     if len(lines) < 5:
         return ["CI table block is incomplete"]
-    if not _CITATION_RE.match(lines[0]):
-        errors.append("Missing or malformed run citation line")
-    if lines[2] != _TABLE_HEADER or lines[3] != _TABLE_SEP:
-        errors.append("Missing or malformed Tested in CI Markdown table header")
+    _validate_ci_header(lines, errors)
 
     seen = _parse_table_rows(lines[4:], errors)
     known = {item.name for item in formulas}
@@ -252,7 +299,7 @@ def main(argv: list[str] | None = None) -> int:
     if bool(args.run_json) != bool(args.jobs_json):
         print("--run-json and --jobs-json must be supplied together", file=sys.stderr)
         return 2
-    if args.run_json and args.jobs_json:
+    if args.run_json:
         run, jobs, logs = load_offline_bundle(args.run_json, args.jobs_json, args.logs_dir)
     else:
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")

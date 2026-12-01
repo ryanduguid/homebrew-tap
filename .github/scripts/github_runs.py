@@ -1,20 +1,28 @@
-"""Fetch or load GitHub Actions run metadata, attempt-bound jobs and job logs."""
+"""Fetch or load GitHub Actions run metadata, attempt-bound jobs and job logs.
+
+Requires Python 3.11+ for ``datetime.UTC`` and ``str.removeprefix``.
+"""
 
 from __future__ import annotations
 
 import http.client
+import ipaddress
 import json
 import pathlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
-from urllib.parse import urlparse
+from typing import NoReturn
+from urllib.parse import urljoin, urlparse
 
 from ci_log_eval import EXPECTED_OSES, JobRecord
 
 WORKFLOW_FILE = "ci.yml"
 WORKFLOW_NAME = "Test Homebrew formulae"
 API_HOST = "api.github.com"
+_MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+_ALLOWED_RUN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
+_DISALLOWED_HOST_SUFFIXES = (".localhost", ".local", ".internal")
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
@@ -41,11 +49,7 @@ def _normalize_iso_utc(raw_timestamp: str) -> str:
     """Validate and normalize an ISO-8601 timestamp to UTC Z format."""
     if not raw_timestamp:
         raise ValueError("Missing run created_at timestamp")
-    normalized = (
-        raw_timestamp[:-1] + "+00:00"
-        if raw_timestamp.endswith("Z")
-        else raw_timestamp
-    )
+    normalized = f"{raw_timestamp[:-1]}+00:00" if raw_timestamp.endswith("Z") else raw_timestamp
     parsed = datetime.fromisoformat(normalized)
     if parsed.tzinfo is None:
         raise ValueError(f"Timestamp lacks timezone offset: {raw_timestamp}")
@@ -53,9 +57,13 @@ def _normalize_iso_utc(raw_timestamp: str) -> str:
 
 
 def _require_pos_int(value: object, field: str, allow_zero: bool = False) -> int:
-    """Validate an integer run field."""
-    if not isinstance(value, int) or (value < 0 if allow_zero else value <= 0):
-        raise ValueError(f"Run payload has invalid {field}")
+    """Validate an integer field, rejecting booleans and invalid bounds."""
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or (value < 0 if allow_zero else value <= 0)
+    ):
+        raise ValueError(f"Invalid integer for {field}: {value!r}")
     return value
 
 
@@ -63,9 +71,7 @@ def parse_run_info(payload: dict[str, object]) -> RunInfo:
     """Parse and validate workflow run JSON metadata."""
     run_id = _require_pos_int(payload.get("id"), "id")
     attempt = _require_pos_int(payload.get("run_attempt", 1), "run_attempt")
-    run_number = _require_pos_int(
-        payload.get("run_number", 0), "run_number", allow_zero=True
-    )
+    run_number = _require_pos_int(payload.get("run_number", 0), "run_number", allow_zero=True)
     created_raw = str(payload.get("created_at") or payload.get("run_started_at") or "")
     conclusion_raw = payload.get("conclusion")
     return RunInfo(
@@ -118,23 +124,20 @@ def parse_jobs(payload: dict[str, object], run: RunInfo) -> dict[str, JobRecord]
     for job in raw_jobs:
         if not isinstance(job, dict):
             raise TypeError("Job entry must be an object")
-        if job.get("run_id") != run.run_id:
-            raise ValueError(
-                f"Job run_id {job.get('run_id')} does not match run {run.run_id}"
-            )
+        if _require_pos_int(job.get("run_id"), "job run_id") != run.run_id:
+            raise ValueError(f"Job run_id {job.get('run_id')} != run {run.run_id}")
         job_attempt = job.get("run_attempt")
-        if job_attempt is not None and job_attempt != run.run_attempt:
-            raise ValueError(
-                f"Job run_attempt {job_attempt} does not match attempt {run.run_attempt}"
-            )
+        if (
+            job_attempt is not None
+            and _require_pos_int(job_attempt, "job run_attempt") != run.run_attempt
+        ):
+            raise ValueError(f"Job run_attempt {job_attempt} != attempt {run.run_attempt}")
         os_key = _resolve_job_os(job)
         if os_key is None:
             continue
         if os_key in result:
             raise ValueError(f"Duplicate job entry for OS {os_key}")
-        job_id = job.get("id")
-        if not isinstance(job_id, int) or job_id <= 0:
-            raise ValueError(f"Invalid job id for {os_key}")
+        job_id = _require_pos_int(job.get("id"), f"job id for {os_key}")
         conclusion_raw = job.get("conclusion")
         result[os_key] = JobRecord(
             job_id=job_id,
@@ -158,41 +161,70 @@ def _github_headers(token: str | None) -> dict[str, str]:
     return headers
 
 
+def _validate_https_url(url: str) -> tuple[str, str]:
+    """Validate HTTPS URL, forbidding userinfo, non-443 ports and IP/local hosts."""
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or not parsed.netloc:
+        raise RuntimeError(f"Refusing non-HTTPS URL: {url}")
+    if parsed.username is not None or parsed.password is not None:
+        raise RuntimeError(f"Refusing URL with credentials: {url}")
+    if parsed.port not in (None, 443):
+        raise RuntimeError(f"Refusing non-443 port in URL: {url}")
+    host = (parsed.hostname or "").lower()
+    if not host or host == "localhost" or host.endswith(_DISALLOWED_HOST_SUFFIXES):
+        raise RuntimeError(f"Refusing local host in URL: {url}")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        path = parsed.path or "/"
+        return host, f"{path}?{parsed.query}" if parsed.query else path
+    raise RuntimeError(f"Refusing IP literal host in URL: {url}")
+
+
 def _https_get(
     url: str, headers: dict[str, str], max_redirects: int = 3
-) -> tuple[int, bytes]:
-    """Perform HTTPS GET with redirect validation and cross-host auth stripping."""
+) -> tuple[int, bytes, dict[str, str]]:
+    """Perform bounded HTTPS GET with redirect validation and cross-host auth stripping."""
     current = url
     req_headers = dict(headers)
     for _ in range(max_redirects + 1):
-        parsed = urlparse(current)
-        if parsed.scheme != "https" or not parsed.netloc:
-            raise RuntimeError(f"Refusing non-HTTPS URL: {current}")
-        path = parsed.path or "/"
-        if parsed.query:
-            path = f"{path}?{parsed.query}"
-        conn = http.client.HTTPSConnection(parsed.netloc, timeout=30)
+        host, path = _validate_https_url(current)
+        conn = http.client.HTTPSConnection(host, port=443, timeout=30)
         try:
             conn.request("GET", path, headers=req_headers)
             resp = conn.getresponse()
-            body = resp.read()
-            location = resp.getheader("Location")
+            body = resp.read(_MAX_RESPONSE_BYTES + 1)
+            resp_headers = {key.lower(): val for key, val in resp.getheaders()}
         finally:
             conn.close()
+        if len(body) > _MAX_RESPONSE_BYTES:
+            raise RuntimeError(f"Response exceeded {_MAX_RESPONSE_BYTES} bytes for {current}")
+        location = resp_headers.get("location")
         if resp.status in (301, 302, 303, 307, 308) and location:
-            if urlparse(location).netloc != parsed.netloc:
+            next_url = urljoin(current, location)
+            next_host, _ = _validate_https_url(next_url)
+            if next_host != host:
                 req_headers.pop("Authorization", None)
-            current = location
+            current = next_url
             continue
-        return resp.status, body
+        return resp.status, body, resp_headers
     raise RuntimeError(f"Exceeded maximum redirects fetching {url}")
+
+
+def _raise_http_error(action: str, status: int, headers: dict[str, str]) -> NoReturn:
+    """Raise an explicit error distinguishing rate limits from auth or server errors."""
+    if status == 429 or (status == 403 and headers.get("x-ratelimit-remaining") == "0"):
+        raise RuntimeError(f"GitHub API rate limit exceeded (HTTP {status}) {action}")
+    if status in (401, 403):
+        raise RuntimeError(f"Authentication required (HTTP {status}) {action}")
+    raise RuntimeError(f"GitHub API request failed (HTTP {status}) {action}")
 
 
 def _fetch_json(url: str, token: str | None) -> dict[str, object]:
     """Fetch JSON object from GitHub REST API."""
-    status, body = _https_get(url, _github_headers(token))
+    status, body, resp_headers = _https_get(url, _github_headers(token))
     if status != 200:
-        raise RuntimeError(f"GitHub API request failed ({status}) for {url}")
+        _raise_http_error(f"for {url}", status, resp_headers)
     data = json.loads(body.decode("utf-8"))
     if not isinstance(data, dict):
         raise TypeError(f"Expected JSON object from {url}")
@@ -202,52 +234,68 @@ def _fetch_json(url: str, token: str | None) -> dict[str, object]:
 def _fetch_job_log(repo: str, job_id: int, token: str | None) -> str | None:
     """Fetch plain-text job log; return None only on expired/missing logs (404/410)."""
     url = f"https://{API_HOST}/repos/{repo}/actions/jobs/{job_id}/logs"
-    status, body = _https_get(url, _github_headers(token))
+    status, body, resp_headers = _https_get(url, _github_headers(token))
     if status in (404, 410):
         return None
-    if status in (401, 403):
-        raise RuntimeError(
-            f"Authentication required (HTTP {status}) to download log for job {job_id}"
-        )
     if status != 200:
-        raise RuntimeError(f"Failed to download log for job {job_id} (HTTP {status})")
+        _raise_http_error(f"downloading log for job {job_id}", status, resp_headers)
     return body.decode("utf-8", errors="replace")
+
+
+def _validate_repo_and_branch(repo: str, branch: str) -> None:
+    """Validate repository owner/name and branch reference without traversal."""
+    if not _REPO_RE.fullmatch(repo) or ".." in repo or any(
+        seg in (".", "..") for seg in repo.split("/")
+    ):
+        raise ValueError(f"Invalid repository name: {repo}")
+    if (
+        not _BRANCH_RE.fullmatch(branch)
+        or branch.startswith("/")
+        or branch.endswith("/")
+        or "//" in branch
+        or ".." in branch
+        or any(seg == "." for seg in branch.split("/"))
+    ):
+        raise ValueError(f"Invalid branch name: {branch}")
+
+
+def _select_repo_run(candidates: object, repo: str, branch: str) -> RunInfo:
+    """Select latest completed same-repo push, schedule or dispatch workflow run."""
+    if isinstance(candidates, list):
+        for candidate in candidates:
+            if not isinstance(candidate, dict):
+                continue
+            if candidate.get("event") not in _ALLOWED_RUN_EVENTS:
+                continue
+            head_repo = candidate.get("head_repository")
+            if isinstance(head_repo, dict) and head_repo.get("full_name") not in (None, repo):
+                continue
+            return parse_run_info(candidate)
+    raise RuntimeError(f"No completed {WORKFLOW_FILE} runs found on branch {branch}")
 
 
 def fetch_live_run_bundle(
     repo: str, run_id: int | None, branch: str, token: str | None
 ) -> tuple[RunInfo, dict[str, JobRecord], dict[str, str | None]]:
     """Fetch run metadata, attempt-bound jobs and job logs from GitHub REST API."""
-    if not _REPO_RE.fullmatch(repo):
-        raise ValueError(f"Invalid repository name: {repo}")
-    if not _BRANCH_RE.fullmatch(branch):
-        raise ValueError(f"Invalid branch name: {branch}")
-
-    if run_id is None:
+    _validate_repo_and_branch(repo, branch)
+    if run_id is not None:
+        _require_pos_int(run_id, "run_id")
+        run_url = f"https://{API_HOST}/repos/{repo}/actions/runs/{run_id}"
+        run = parse_run_info(_fetch_json(run_url, token))
+    else:
         runs_url = (
             f"https://{API_HOST}/repos/{repo}/actions/workflows/{WORKFLOW_FILE}/runs"
             f"?branch={branch}&status=completed&per_page=10"
         )
-        runs_data = _fetch_json(runs_url, token)
-        candidates = runs_data.get("workflow_runs")
-        if not isinstance(candidates, list) or not candidates:
-            raise RuntimeError(
-                f"No completed {WORKFLOW_FILE} runs found on branch {branch}"
-            )
-        run = parse_run_info(candidates[0])
-    else:
-        run_url = f"https://{API_HOST}/repos/{repo}/actions/runs/{run_id}"
-        run = parse_run_info(_fetch_json(run_url, token))
+        run = _select_repo_run(_fetch_json(runs_url, token).get("workflow_runs"), repo, branch)
 
     jobs_url = (
         f"https://{API_HOST}/repos/{repo}/actions/runs/{run.run_id}"
         f"/attempts/{run.run_attempt}/jobs?per_page=100"
     )
     jobs = parse_jobs(_fetch_json(jobs_url, token), run)
-    logs = {
-        os_key: _fetch_job_log(repo, job.job_id, token)
-        for os_key, job in jobs.items()
-    }
+    logs = {os_key: _fetch_job_log(repo, job.job_id, token) for os_key, job in jobs.items()}
     return run, jobs, logs
 
 
