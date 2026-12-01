@@ -16,7 +16,10 @@ TracePoint.new(:line) do |trace|
   next unless defined?(HOMEBREW_RUBY_EXEC_ARGS)
 
   trace.disable
-  args = Object.send(:remove_const, :HOMEBREW_RUBY_EXEC_ARGS)
+  args = HOMEBREW_RUBY_EXEC_ARGS
+  class Object
+    remove_const(:HOMEBREW_RUBY_EXEC_ARGS)
+  end
   Object.const_set(:HOMEBREW_RUBY_EXEC_ARGS, [*args, "-r", script].freeze)
 end.enable
 
