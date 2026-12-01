@@ -7,6 +7,7 @@ import unittest
 from unittest import mock
 
 import github_runs as gr
+import https_safe as hs
 from test_github_runs import (
     FakeHttpsConnectionFactory,
     FakeHttpsResponse,
@@ -19,7 +20,10 @@ def _success_routes(
     repo: str = "ryanduguid/homebrew-tap",
 ) -> dict[tuple[str, str], list[FakeHttpsResponse]]:
     """Build mocked GitHub API responses including relative and cross-host redirects."""
-    run_payload = make_run_payload()
+    run_payload = make_run_payload(
+        head_repository={"full_name": repo},
+        html_url=f"https://github.com/{repo}/actions/runs/46616423566",
+    )
     fork_pr = make_run_payload(
         id=99, event="pull_request", head_repository={"full_name": "other/tap"}
     )
@@ -67,13 +71,16 @@ class LiveFetchSecurityTests(unittest.TestCase):
     def test_live_fetch_filters_forks_and_handles_redirects(self) -> None:
         """Fork PR runs are skipped, relative redirects keep auth, cross-host strips it."""
         factory = FakeHttpsConnectionFactory(_success_routes())
-        with mock.patch("http.client.HTTPSConnection", side_effect=factory):
+        with mock.patch(
+            "https_safe.socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+        ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory):
             run, jobs, logs = gr.fetch_live_run_bundle(
                 "ryanduguid/homebrew-tap", None, "main", "secret-token"
             )
             self.assertEqual(run.run_id, 46616423566)
-            self.assertEqual(set(jobs), {"ubuntu-latest", "macos-latest"})
-            self.assertIsNone(logs["macos-latest"])
+            self.assertEqual(set(jobs), {("ubuntu-latest", None), ("macos-latest", None)})
+            self.assertIsNone(logs[("macos-latest", None)])
             same_host = next(item for item in factory.recorded if item[1] == "/v2/job10?sig=1")
             self.assertEqual(same_host[2].get("Authorization"), "Bearer secret-token")
             cross_host = next(
@@ -85,10 +92,13 @@ class LiveFetchSecurityTests(unittest.TestCase):
                 "ryanduguid/homebrew-tap", 46616423566, "main", None
             )
             self.assertEqual(run2.run_id, 46616423566)
-            self.assertIsNone(logs2["ubuntu-latest"])
+            self.assertIsNone(logs2[("ubuntu-latest", None)])
 
         dot_factory = FakeHttpsConnectionFactory(_success_routes("ryanduguid/.github"))
-        with mock.patch("http.client.HTTPSConnection", side_effect=dot_factory):
+        with mock.patch(
+            "https_safe.socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+        ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=dot_factory):
             dot_run, _, _ = gr.fetch_live_run_bundle("ryanduguid/.github", None, "main", None)
             self.assertEqual(dot_run.run_id, 46616423566)
 
@@ -121,7 +131,10 @@ class LiveFetchSecurityTests(unittest.TestCase):
             ]
         }
         factory = FakeHttpsConnectionFactory(routes)
-        with mock.patch("http.client.HTTPSConnection", side_effect=factory):
+        with mock.patch(
+            "https_safe.socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+        ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory):
             with self.assertRaisesRegex(RuntimeError, "rate limit"):
                 gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", None, "main", None)
             with self.assertRaisesRegex(RuntimeError, "rate limit"):
@@ -165,7 +178,10 @@ class LiveFetchSecurityTests(unittest.TestCase):
             ] * 4,
         }
         factory = FakeHttpsConnectionFactory(routes)
-        with mock.patch("http.client.HTTPSConnection", side_effect=factory):
+        with mock.patch(
+            "https_safe.socket.getaddrinfo",
+            return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+        ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory):
             with self.assertRaisesRegex(RuntimeError, "Authentication required"):
                 gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
             for _ in range(total - 1):
@@ -183,10 +199,46 @@ class LiveFetchSecurityTests(unittest.TestCase):
         }
         factory = FakeHttpsConnectionFactory(routes)
         with (
-            mock.patch("http.client.HTTPSConnection", side_effect=factory),
-            mock.patch.object(gr, "_MAX_RESPONSE_BYTES", 8),
+            mock.patch(
+                "https_safe.socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+            ),
+            mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory),
+            mock.patch.object(hs, "MAX_RESPONSE_BYTES", 8),
         ):
             with self.assertRaisesRegex(RuntimeError, "Response exceeded"):
+                gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
+
+
+    def test_live_run_id_rejects_mismatched_provenance(self) -> None:
+        """Explicit --run-id rejects pull_request, wrong workflow/branch/repo or URL."""
+        run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
+        for field, value in [
+            ("event", "pull_request"),
+            ("path", ".github/workflows/other.yml"),
+            ("head_branch", "feature"),
+            ("head_repository", {"full_name": "other/homebrew-tap"}),
+            ("html_url", "https://github.com/other/homebrew-tap/actions/runs/46616423566"),
+            ("id", 999),
+        ]:
+            factory = FakeHttpsConnectionFactory(
+                {
+                    ("api.github.com", run_path): [
+                        FakeHttpsResponse(
+                            200, json.dumps(make_run_payload(**{field: value})).encode()
+                        )
+                    ]
+                }
+            )
+            with (
+                self.subTest(field=field),
+                mock.patch(
+                    "https_safe.socket.getaddrinfo",
+                    return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+                ),
+                mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory),
+                self.assertRaises(ValueError),
+            ):
                 gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
 
 

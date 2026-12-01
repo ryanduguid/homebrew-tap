@@ -268,7 +268,11 @@ class ReadmeAndCliTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = _write_offline_fixture(pathlib.Path(tmp))[0]
             with (
-                mock.patch("http.client.HTTPSConnection", side_effect=factory),
+                mock.patch(
+                    "https_safe.socket.getaddrinfo",
+                    return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
+                ),
+                mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory),
                 mock.patch.dict(os.environ, {"GH_TOKEN": "", "GITHUB_TOKEN": "tok-gh"}),
                 contextlib.redirect_stdout(io.StringIO()),
             ):
@@ -286,6 +290,89 @@ class ReadmeAndCliTests(unittest.TestCase):
         with mock.patch.object(sys, "argv", argv), self.assertRaises(SystemExit) as ctx:
             runpy.run_path(str(SCRIPT_DIR / "render_ci_table.py"), run_name="__main__")
         self.assertEqual(ctx.exception.code, 0)
+
+    def _split_fixture_block(self) -> tuple[list[cle.FormulaSpec], gr.RunInfo, list[rct.TableRow]]:
+        """Build a small two-formula split-matrix fixture for rendering tests."""
+        formulas = [
+            cle.FormulaSpec(name="alpha-cli", version="1.0.0", bottles=()),
+            cle.FormulaSpec(
+                name="ozzit", version="3.8.0", bottles=("arm64_tahoe", "x86_64_linux")
+            ),
+        ]
+        run = gr.parse_run_info(make_run_payload())
+        steps = {
+            name: cle.StepOutcome("success")
+            for name in (
+                cle.STYLE_STEP_NAME,
+                cle.AUDIT_STEP_NAME,
+                cle.INSTALL_STEP_NAME,
+                cle.TEST_STEP_NAME,
+            )
+        }
+        split_jobs = {
+            ("ubuntu-latest", "ozzit"): cle.JobRecord(
+                10, "ubuntu-latest", "completed", "success", "success", "ozzit", steps
+            ),
+            ("macos-latest", "ozzit"): cle.JobRecord(
+                11, "macos-latest", "completed", "success", "success", "ozzit", steps
+            ),
+        }
+        return formulas, run, rct.build_rows(formulas, split_jobs, {}, run_conclusion="success")
+
+    def test_selective_split_matrix_rendering(self) -> None:
+        """Split selective PRs mark skipped formulae Not run and bind html_url."""
+        _, run, rows = self._split_fixture_block()
+        self.assertEqual(
+            (rows[0].audit, rows[1].audit),
+            ("Not run (Ubuntu, macOS)", "Pass (Ubuntu, macOS)"),
+        )
+        with self.assertRaises(ValueError):
+            rct.render_ci_block(
+                replace(
+                    run,
+                    html_url="https://github.com/other/homebrew-tap/actions/runs/46616423566",
+                ),
+                rows,
+                expected_repo="ryanduguid/homebrew-tap",
+                expected_branch="main",
+            )
+
+    def test_readme_provenance_and_version_mismatch_checks(self) -> None:
+        """README repo, branch, event and formula version mismatches fail cleanly."""
+        formulas, run, rows = self._split_fixture_block()
+        rendered = rct.render_ci_block(
+            run, rows, expected_repo="ryanduguid/homebrew-tap", expected_branch="main"
+        )
+        ok_readme = f"# Tap\n{rct.START_MARKER}\n{rendered}\n{rct.END_MARKER}\n"
+        self.assertEqual(rct.check_readme_structure(ok_readme, formulas), [])
+        for bad_readme, kw in [
+            (ok_readme, {"expected_repo": "other/homebrew-tap"}),
+            (ok_readme, {"expected_branch": "dev"}),
+            (ok_readme.replace("event `schedule`", "event `pull_request`"), {}),
+            (ok_readme.replace("1.0.0", "2.0.0"), {}),
+        ]:
+            with self.subTest(kw=kw):
+                self.assertTrue(rct.check_readme_structure(bad_readme, formulas, **kw))
+
+    def test_markdown_and_unicode_control_sanitisation(self) -> None:
+        """Render rejects C1/line-break Unicode controls and Markdown metacharacters."""
+        formulas = [cle.FormulaSpec(name="alpha-cli", version="1.0.0", bottles=())]
+        run = gr.parse_run_info(make_run_payload())
+        base_row = rct.build_rows(formulas, {}, {})[0]
+        bad_versions = [
+            "1.0.0[x]",
+            "1.0.0<script>",
+            "1.0.0*x*",
+            "1.0.0(x)",
+            "1.0.0\x80",
+            "1.0.0\u2029",
+        ]
+        for bad_ver in bad_versions:
+            with self.subTest(bad_ver=bad_ver), self.assertRaises(ValueError):
+                rct.render_ci_block(run, [replace(base_row, version=bad_ver)])
+        for bad_status in ["Pass [x]", "Pass <y>", "Pass *bold*", "Pass `code`", "Pass\x9f"]:
+            with self.subTest(bad_status=bad_status), self.assertRaises(ValueError):
+                rct.render_ci_block(run, [replace(base_row, audit=bad_status)])
 
 
 if __name__ == "__main__":

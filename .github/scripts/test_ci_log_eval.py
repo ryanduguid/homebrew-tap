@@ -113,6 +113,26 @@ class FormulaParsingTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 cle.parse_formula(bad_suffix)
+            bad_name = root / "bad[1].rb"
+            bad_name.write_text(
+                'class Bad1 < Formula\n'
+                '  url "https://example.com/tool-1.2.3.tar.gz"\nend\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                cle.parse_formula(bad_name)
+            for idx, bad_ver in enumerate(
+                ["1.0.0[evil](https://x)", "1.0.0<x>", "1.0.0\x85", "1.0.0\u2028"]
+            ):
+                bad_ver_file = root / f"badver{idx}.rb"
+                bad_ver_file.write_text(
+                    f'class Badver{idx} < Formula\n'
+                    f'  version "{bad_ver}"\n'
+                    '  url "https://example.com/tool-1.0.0.tar.gz"\nend\n',
+                    encoding="utf-8",
+                )
+                with self.subTest(bad_ver=bad_ver), self.assertRaises(ValueError):
+                    cle.parse_formula(bad_ver_file)
 
 
 class LogParsingAndEvaluationTests(unittest.TestCase):
@@ -187,7 +207,7 @@ class LogParsingAndEvaluationTests(unittest.TestCase):
         )
         res_inst = cle.evaluate_formula_os(alpha, job_fail, install_log)
         self.assertEqual(
-            (res_inst.audit, res_inst.test), ("Pass", "Not run (install failed)")
+            (res_inst.audit, res_inst.test), ("Fail", "Not run (install failed)")
         )
         self.assertEqual(
             cle.evaluate_formula_os(alpha, job_cancel, install_log).test,
@@ -239,7 +259,7 @@ class LogParsingAndEvaluationTests(unittest.TestCase):
         )
         self.assertEqual(cle.evaluate_formula_os(alpha, job_ok, weird_log).audit, "Unknown")
         res_b = cle.evaluate_formula_os(ozzit, job_neutral, weird_log)
-        self.assertEqual((res_b.test, res_b.bottle_mode), ("Unknown", "bottle"))
+        self.assertEqual((res_b.test, res_b.bottle_mode), ("Unknown", "not run"))
 
     def test_selective_pr_empty_order_none_conclusion_and_auditless_log(self) -> None:
         """Selective PRs, empty-order failures, None conclusions and auditless logs hold."""
@@ -265,15 +285,251 @@ class LogParsingAndEvaluationTests(unittest.TestCase):
         )
         self.assertEqual(auditless.order, [])
         res_fail = cle.evaluate_formula_os(alpha, job_fail, auditless)
-        self.assertEqual((res_fail.audit, res_fail.test), ("Pass", "Fail"))
+        self.assertEqual((res_fail.audit, res_fail.test), ("Fail", "Fail"))
         res_none = cle.evaluate_formula_os(alpha, job_none, auditless)
-        self.assertEqual((res_none.audit, res_none.test), ("Pass", "Unknown"))
+        self.assertEqual((res_none.audit, res_none.test), ("Unknown", "Unknown"))
         res_ok = cle.evaluate_formula_os(alpha, job_ok, auditless)
         self.assertEqual((res_ok.audit, res_ok.test), ("Pass", "Pass"))
         self.assertEqual(
             cle.evaluate_formula_os(ozzit, job_none, empty_log).audit,
             "Unknown (no markers)",
         )
+
+
+_SPLIT_STEP_CASES = (
+    (
+        {cle.STYLE_STEP_NAME: cle.StepOutcome("failure")},
+        "completed",
+        "failure",
+        "failure",
+        ("Not run (style failed)", "Not run (style failed)", "not run"),
+    ),
+    (
+        {cle.STYLE_STEP_NAME: cle.StepOutcome("cancelled")},
+        "completed",
+        "cancelled",
+        "cancelled",
+        ("Not run (cancelled)", "Not run (cancelled)", "not run"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("failure"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("skipped"),
+            cle.TEST_STEP_NAME: cle.StepOutcome("skipped"),
+        },
+        "completed",
+        "failure",
+        "success",
+        ("Fail", "Not run", "not run"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("timed_out"),
+        },
+        "completed",
+        "timed_out",
+        "success",
+        ("Timed out", "Not run (timed out)", "not run"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("cancelled"),
+        },
+        "completed",
+        "cancelled",
+        "success",
+        ("Pass", "Not run (cancelled)", "not run"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("failure"),
+        },
+        "completed",
+        "failure",
+        "success",
+        ("Pass", "Not run (install failed)", "not run"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+            cle.TEST_STEP_NAME: cle.StepOutcome("failure"),
+        },
+        "completed",
+        "failure",
+        "success",
+        ("Pass", "Fail", "source"),
+    ),
+    (
+        {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
+        },
+        "completed",
+        "success",
+        "success",
+        ("Pass", "Unknown", "source"),
+    ),
+    (
+        {cle.STYLE_STEP_NAME: cle.StepOutcome("success")},
+        "completed",
+        "skipped",
+        "success",
+        ("Skipped", "Skipped", "not run"),
+    ),
+)
+
+
+class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
+    """Tests for split matrix jobs, install pour isolation and anti-spoof gates."""
+
+    def test_legacy_failed_combined_step_never_passes_via_log_markers(self) -> None:
+        """Echoed audit/install/test markers under failed combined step stay Fail."""
+        formulas = _sample_formulas()
+        steps = {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.COMBINED_STEP_NAME: cle.StepOutcome("failure"),
+        }
+        job = cle.JobRecord(100, "ubuntu-latest", "completed", "failure", "success", steps=steps)
+        spoof_log = (
+            "=== Auditing alpha-cli ===\n"
+            "=== Installing alpha-cli (--verbose) ===\n"
+            "=== Testing alpha-cli ===\n"
+            "=== Auditing ozzit ==="
+        )
+        parsed = cle.parse_job_log(spoof_log)
+        res_a = cle.evaluate_formula_os(formulas[0], job, parsed, raw_log=spoof_log)
+        res_b = cle.evaluate_formula_os(formulas[1], job, parsed, raw_log=spoof_log)
+        self.assertEqual((res_a.audit, res_a.test), ("Fail", "Fail"))
+        self.assertEqual((res_b.audit, res_b.test), ("Fail", "Not run"))
+
+    def test_combined_missing_and_partial_succeeded_steps(self) -> None:
+        """Missing combined step refuses Pass whilst succeeded partial run marks unknown."""
+        formulas = _sample_formulas()
+        missing_combined = cle.JobRecord(
+            101,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            steps={cle.STYLE_STEP_NAME: cle.StepOutcome("success")},
+        )
+        spoof_log = (
+            "=== Auditing alpha-cli ===\n"
+            "=== Installing alpha-cli (--verbose) ===\n"
+            "=== Testing alpha-cli ==="
+        )
+        res_missing = cle.evaluate_formula_os(
+            formulas[0], missing_combined, cle.parse_job_log(spoof_log)
+        )
+        self.assertEqual((res_missing.audit, res_missing.test), ("Unknown", "Unknown"))
+
+        combined_ok = cle.JobRecord(
+            102,
+            "ubuntu-latest",
+            "completed",
+            "success",
+            "success",
+            steps={
+                cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+                cle.COMBINED_STEP_NAME: cle.StepOutcome("success"),
+            },
+        )
+        partial_log = "=== Auditing ozzit ===\n=== Installing ozzit (--verbose) ===\n"
+        res_notest = cle.evaluate_formula_os(
+            formulas[1], combined_ok, cle.parse_job_log(partial_log)
+        )
+        self.assertEqual(
+            (res_notest.audit, res_notest.test, res_notest.bottle_mode),
+            ("Pass", "Not run (unknown)", "bottle"),
+        )
+
+    def test_split_job_install_window_pour_isolation(self) -> None:
+        """Split formula jobs ignore pours outside Install step boundaries."""
+        ozzit = _sample_formulas()[1]
+        base_steps = {
+            cle.STYLE_STEP_NAME: cle.StepOutcome("success"),
+            cle.AUDIT_STEP_NAME: cle.StepOutcome("success"),
+            cle.INSTALL_STEP_NAME: cle.StepOutcome(
+                "success", "2026-12-01T10:00:05Z", "2026-12-01T10:00:10Z"
+            ),
+            cle.TEST_STEP_NAME: cle.StepOutcome("success"),
+        }
+        split_ok = cle.JobRecord(
+            200, "ubuntu-latest", "completed", "success", "success", "ozzit", steps=base_steps
+        )
+        spoofed_test_log = (
+            "2026-12-01T10:00:04Z ##[group]Run # Audit formula\n"
+            "2026-12-01T10:00:05Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
+            "2026-12-01T10:00:06Z ##[group]Run # Install formula\n"
+            "2026-12-01T10:00:04Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
+            "2026-12-01T10:00:07Z ==> Pouring gmp--6.3.0.x86_64_linux.bottle.tar.gz\n"
+            "2026-12-01T10:00:08Z   echo '==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz'\n"
+            "2026-12-01T10:00:12Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
+            "2026-12-01T10:00:13Z ##[group]Run # Test formula\n"
+            "2026-12-01T10:00:14Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz"
+        )
+        res_fallback = cle.evaluate_formula_os(ozzit, split_ok, None, raw_log=spoofed_test_log)
+        self.assertEqual((res_fallback.audit, res_fallback.test), ("Pass", "Pass"))
+        self.assertEqual(res_fallback.bottle_mode, "source fallback")
+
+        real_pour_log = (
+            "2026-12-01T10:00:06Z ##[group]Run # Install formula\n"
+            "2026-12-01T10:00:08Z ==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
+            "2026-12-01T10:00:11Z ##[group]Run # Test formula"
+        )
+        self.assertEqual(
+            cle.evaluate_formula_os(ozzit, split_ok, None, raw_log=real_pour_log).bottle_mode,
+            "poured",
+        )
+
+    def test_split_job_missing_log_no_timestamps_and_source_bottle(self) -> None:
+        """Split formula jobs handle missing logs, missing step times and source-only builds."""
+        alpha, ozzit = _sample_formulas()
+        base_steps = {
+            name: cle.StepOutcome("success")
+            for name in (
+                cle.STYLE_STEP_NAME,
+                cle.AUDIT_STEP_NAME,
+                cle.INSTALL_STEP_NAME,
+                cle.TEST_STEP_NAME,
+            )
+        }
+        split_no_ts = cle.JobRecord(
+            202, "ubuntu-latest", "completed", "success", "success", "ozzit", steps=base_steps
+        )
+        eof_log = "##[group]Run # Install formula\n==> Building ozzit from source\n"
+        self.assertEqual(
+            cle.evaluate_formula_os(ozzit, split_no_ts, None, raw_log=eof_log).bottle_mode,
+            "source fallback",
+        )
+        self.assertEqual(
+            cle.evaluate_formula_os(ozzit, split_no_ts, None, raw_log=None).bottle_mode,
+            "unknown",
+        )
+        source_job = cle.JobRecord(
+            201, "ubuntu-latest", "completed", "success", "success", "alpha-cli", steps=base_steps
+        )
+        self.assertEqual(cle.evaluate_formula_os(alpha, source_job, None).bottle_mode, "source")
+
+    def test_split_job_step_failure_cancellation_skip_and_missing_states(self) -> None:
+        """Split formula jobs report exact step failure, cancel, skip and missing outcomes."""
+        alpha = _sample_formulas()[0]
+        for idx, (steps, status, conc, style_c, expected) in enumerate(_SPLIT_STEP_CASES):
+            job = cle.JobRecord(
+                300 + idx, "ubuntu-latest", status, conc, style_c, "alpha-cli", steps
+            )
+            res = cle.evaluate_formula_os(alpha, job, None)
+            with self.subTest(idx=idx):
+                self.assertEqual((res.audit, res.test, res.bottle_mode), expected)
 
 
 if __name__ == "__main__":

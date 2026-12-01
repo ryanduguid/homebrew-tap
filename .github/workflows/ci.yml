@@ -17,23 +17,110 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test-formulae:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+  prepare:
+    name: Prepare and verify CI table
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.select.outputs.matrix }}
+      has_work: ${{ steps.select.outputs.has_work }}
+      formula_changed: ${{ steps.select.outputs.formula_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Test README CI table generator
+      - name: Select formula matrix
+        id: select
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
-          python3 -m unittest discover -s .github/scripts -v
-          python3 .github/scripts/render_ci_table.py --check-readme --readme README.md --formula-dir Formula
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
+          fi
+          python3 - <<'PY'
+          import json, os, pathlib, re, subprocess
+
+          event = os.environ["EVENT_NAME"]
+          base_sha = os.environ.get("BASE_SHA", "")
+          available = sorted(p.stem for p in pathlib.Path("Formula").glob("*.rb"))
+          formula_changed = False
+          test_all = True
+          formulae: list[str] = []
+
+          if event == "pull_request" and base_sha:
+              diff_formula = subprocess.check_output(
+                  ["git", "diff", "--name-only", base_sha, "HEAD", "--", "Formula/*.rb"],
+                  text=True,
+              ).splitlines()
+              changed = [pathlib.Path(p).stem for p in diff_formula if pathlib.Path(p).is_file()]
+              formula_changed = bool(diff_formula)
+              ci_changed = subprocess.run(
+                  ["git", "diff", "--quiet", base_sha, "HEAD", "--", ".github/workflows/ci.yml"],
+                  check=False,
+              ).returncode != 0
+              if not ci_changed:
+                  test_all = False
+                  formulae = list(changed)
+                  for name in list(formulae):
+                      for rb in pathlib.Path("Formula").glob("*.rb"):
+                          dep_text = rb.read_text(encoding="utf-8")
+                          if re.search(rf'depends_on\s+"{re.escape(name)}"', dep_text) and rb.stem not in formulae:
+                              formulae.append(rb.stem)
+
+          if test_all:
+              formulae = list(available)
+
+          items = [
+              {"os": os_name, "formula": name}
+              for os_name in ("ubuntu-latest", "macos-latest")
+              for name in sorted(dict.fromkeys(formulae))
+          ]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write("matrix=" + json.dumps({"include": items}) + "\n")
+              fh.write(f"has_work={'true' if items else 'false'}\n")
+              fh.write(f"formula_changed={'true' if formula_changed else 'false'}\n")
+          PY
+
+      - name: Test README CI table generator
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          FORMULA_CHANGED: ${{ steps.select.outputs.formula_changed }}
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s .github/scripts -t .github/scripts -v
+          python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir Formula
+          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FORMULA_CHANGED" = "false" ]; then
+            has_main_run="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10" --jq '[.workflow_runs[] | select((.event == "push" or .event == "schedule" or .event == "workflow_dispatch") and .head_branch == "main")] | length')"
+            if [ "${has_main_run:-0}" -gt 0 ]; then
+              python3 .github/scripts/render_ci_table.py --check --repo "$REPO" --branch main --strict-inventory --readme README.md --formula-dir Formula
+            fi
+          fi
+
+  test-formulae-formula:
+    name: test-formulae (${{ matrix.os }}, ${{ matrix.formula }})
+    needs: prepare
+    if: ${{ needs.prepare.outputs.has_work == 'true' }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
 
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
@@ -55,53 +142,27 @@ jobs:
           brew trust ryanduguid/tap
 
       - name: Check formula style
-        run: brew style ryanduguid/tap
-
-      - name: Audit, install and test changed or all formulae
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          # The workflow's own read-only token, for the online audit's GitHub API calls.
+          FORMULA: ${{ matrix.formula }}
+        run: brew style "ryanduguid/tap/$FORMULA"
+
+      - name: Audit formula
+        env:
+          FORMULA: ${{ matrix.formula }}
           HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: brew audit --strict --online --formula "ryanduguid/tap/$FORMULA"
+
+      - name: Install formula
+        env:
+          FORMULA: ${{ matrix.formula }}
         run: |
+          # Install formula
           set -euo pipefail
-          # macOS ships bash 3.2, where expanding an empty array under set -u is an
-          # error: every expansion below is guarded with the ${arr[@]+...} form.
-          formulae=()
-          test_all=true
-          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
-            git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
-            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml; then
-              test_all=false
-              while IFS= read -r path; do
-                [ -f "$path" ] && formulae+=("$(basename "$path" .rb)")
-              done < <(git diff --name-only "$BASE_SHA" HEAD -- 'Formula/*.rb')
-              # Retest each formula that depends on a changed one.
-              for name in ${formulae[@]+"${formulae[@]}"}; do
-                while IFS= read -r path; do
-                  dependent="$(basename "$path" .rb)"
-                  [[ " ${formulae[*]} " == *" $dependent "* ]] || formulae+=("$dependent")
-                done < <(grep -l "depends_on \"$name\"" Formula/*.rb || true)
-              done
-            fi
-          fi
-          if [ "$test_all" = "true" ]; then
-            for f in Formula/*.rb; do
-              formulae+=("$(basename "$f" .rb)")
-            done
-          fi
-          if [ -z "${formulae[*]-}" ]; then
-            echo "No formula changed: nothing to audit, install or test."
-            exit 0
-          fi
-          for name in "${formulae[@]}"; do
-            echo "=== Auditing $name ==="
-            brew audit --strict --online --formula "ryanduguid/tap/$name"
-            install_flags=(--verbose)
-            need_source=true
-            if grep -qE '^[[:space:]]*bottle do$' "Formula/${name}.rb"; then
-              bottle_info="$(brew info --json=v2 "ryanduguid/tap/$name")"
-              bottle_urls="$(BOTTLE_INFO="$bottle_info" python3 - <<'PY'
+          install_flags=(--verbose)
+          need_source=true
+          if grep -qE '^[[:space:]]*bottle do$' "Formula/${FORMULA}.rb"; then
+            bottle_info="$(brew info --json=v2 "ryanduguid/tap/$FORMULA")"
+            bottle_urls="$(BOTTLE_INFO="$bottle_info" python3 - <<'PY'
           import json, os, platform
           d = json.loads(os.environ["BOTTLE_INFO"])["formulae"][0]
           files = d.get("bottle", {}).get("stable", {}).get("files", {})
@@ -124,28 +185,92 @@ jobs:
                   print(v["url"])
           PY
           )"
-              if [ -n "$bottle_urls" ]; then
-                need_source=false
-                while IFS= read -r b_url; do
-                  [ -n "$b_url" ] || continue
-                  code="$(curl -sS -L -r 0-0 -o /dev/null -w '%{http_code}' --retry 2 --retry-delay 1 --max-time 15 "$b_url" || true)"
-                  if [ "$code" = "200" ] || [ "$code" = "206" ]; then
-                    continue
-                  elif [ "$code" = "404" ] || [ "$code" = "410" ]; then
-                    need_source=true
-                    break
-                  else
-                    echo "Unexpected HTTP ${code:-000} probing bottle URL $b_url" >&2
-                    exit 1
-                  fi
-                done <<< "$bottle_urls"
-              fi
+            if [ -n "$bottle_urls" ]; then
+              need_source=false
+              while IFS= read -r b_url; do
+                [ -n "$b_url" ] || continue
+                code="$(curl -sS -L -r 0-0 -o /dev/null -w '%{http_code}' --retry 2 --retry-delay 1 --max-time 15 "$b_url" || true)"
+                if [ "$code" = "200" ] || [ "$code" = "206" ]; then
+                  continue
+                elif [ "$code" = "404" ] || [ "$code" = "410" ]; then
+                  need_source=true
+                  break
+                else
+                  echo "Unexpected HTTP ${code:-000} probing bottle URL $b_url" >&2
+                  exit 1
+                fi
+              done <<< "$bottle_urls"
             fi
-            if [ "$need_source" = "true" ]; then
-              install_flags+=(--build-from-source)
-            fi
-            echo "=== Installing $name (${install_flags[*]}) ==="
-            brew install "${install_flags[@]}" "ryanduguid/tap/$name"
-            echo "=== Testing $name ==="
-            brew test "ryanduguid/tap/$name"
-          done
+          fi
+          if [ "$need_source" = "true" ]; then
+            install_flags+=(--build-from-source)
+          fi
+          brew install "${install_flags[@]}" "ryanduguid/tap/$FORMULA"
+
+      - name: Test formula
+        env:
+          FORMULA: ${{ matrix.formula }}
+        run: |
+          # Test formula
+          brew test "ryanduguid/tap/$FORMULA"
+
+  test-formulae:
+    name: test-formulae (${{ matrix.os }})
+    needs: [prepare, test-formulae-formula]
+    if: ${{ always() }}
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify OS formula matrix
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          TARGET_OS: ${{ matrix.os }}
+          PREPARE_RESULT: ${{ needs.prepare.result }}
+          HAS_WORK: ${{ needs.prepare.outputs.has_work }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, sys, time
+
+          if os.environ["PREPARE_RESULT"] != "success":
+              sys.exit(f"prepare job failed: {os.environ['PREPARE_RESULT']}")
+          if os.environ["HAS_WORK"] != "true":
+              print(f"No formula work scheduled for {os.environ['TARGET_OS']}")
+              sys.exit(0)
+          repo = os.environ["REPO"]
+          run_id = os.environ["RUN_ID"]
+          attempt = os.environ["RUN_ATTEMPT"]
+          target_os = os.environ["TARGET_OS"]
+          prefix = f"test-formulae ({target_os}, "
+          for attempt_no in range(4):
+              raw = subprocess.check_output(
+                  ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"],
+                  text=True,
+              )
+              jobs = [j for page in json.loads(raw) for j in page.get("jobs", [])]
+              matched = [j for j in jobs if (j.get("name") or "").startswith(prefix)]
+              pending = [j for j in matched if j.get("status") != "completed"]
+              if matched and not pending:
+                  break
+              if attempt_no < 3:
+                  time.sleep(5)
+          if not matched:
+              sys.exit(f"No matrix jobs found matching {prefix}...")
+          failed = [
+              (j.get("name"), j.get("status"), j.get("conclusion"))
+              for j in matched
+              if j.get("status") != "completed" or j.get("conclusion") != "success"
+          ]
+          print(f"Verified {len(matched)} matrix job(s) for {target_os}")
+          if failed:
+              sys.exit(f"Matrix job failure(s): {failed}")
+          PY

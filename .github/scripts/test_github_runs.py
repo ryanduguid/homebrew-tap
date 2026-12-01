@@ -17,8 +17,10 @@ def make_run_payload(**overrides: object) -> dict[str, object]:
         "run_attempt": 1,
         "run_number": 37,
         "name": "Test Homebrew formulae",
+        "path": ".github/workflows/ci.yml",
         "head_branch": "main",
         "head_sha": "da2d4a6d02b04b73bf559773b6724df338627c0b",
+        "head_repository": {"full_name": "ryanduguid/homebrew-tap"},
         "event": "schedule",
         "status": "completed",
         "conclusion": "success",
@@ -35,16 +37,32 @@ def make_job(
     status: str = "completed",
     conclusion: str | None = "success",
     style_conclusion: str | None = "success",
+    formula_name: str | None = None,
+    extra_steps: list[dict[str, object]] | None = None,
 ) -> dict[str, object]:
     """Build a realistic GitHub Actions job dictionary."""
-    steps = []
+    steps: list[dict[str, object]] = []
     if style_conclusion is not None:
         steps.append({"name": "Check formula style", "conclusion": style_conclusion})
+    if extra_steps is not None:
+        steps.extend(extra_steps)
+    elif formula_name is None and conclusion is not None:
+        steps.append(
+            {
+                "name": "Audit, install and test changed or all formulae",
+                "conclusion": conclusion,
+            }
+        )
+    name = (
+        f"test-formulae ({os_key}, {formula_name})"
+        if formula_name is not None
+        else f"test-formulae ({os_key})"
+    )
     return {
         "id": job_id,
         "run_id": 46616423566,
         "run_attempt": 1,
-        "name": f"test-formulae ({os_key})",
+        "name": name,
         "status": status,
         "conclusion": conclusion,
         "labels": [os_key],
@@ -85,10 +103,14 @@ class FakeHttpsConnectionFactory:
     ) -> None:
         self.routes = {key: list(val) for key, val in routes.items()}
         self.recorded: list[tuple[str, str, dict[str, str]]] = []
+        self.pinned_ips: list[tuple[str, str]] = []
 
-    def __call__(self, host: str, port: int = 443, timeout: int = 30) -> object:
+    def __call__(
+        self, host: str, pinned_ip: str = "", port: int = 443, timeout: int = 30
+    ) -> object:
         factory = self
         del port, timeout
+        self.pinned_ips.append((host, pinned_ip))
 
         class _Conn:
             def __init__(self) -> None:
@@ -164,14 +186,69 @@ class RunAndJobsTests(unittest.TestCase):
             ]
         }
         jobs = gr.parse_jobs(payload, run)
-        self.assertEqual(set(jobs), {"ubuntu-latest", "macos-latest"})
-        self.assertEqual(jobs["ubuntu-latest"].style_conclusion, "success")
-        self.assertIsNone(jobs["macos-latest"].style_conclusion)
+        self.assertEqual(
+            set(jobs), {("ubuntu-latest", None), ("macos-latest", None)}
+        )
+        self.assertEqual(jobs[("ubuntu-latest", None)].style_conclusion, "success")
+        self.assertIsNone(jobs[("macos-latest", None)].style_conclusion)
 
         no_steps_job = make_job(3, "ubuntu-latest")
         no_steps_job["steps"] = None
         no_steps_parsed = gr.parse_jobs({"jobs": [no_steps_job]}, run)
-        self.assertIsNone(no_steps_parsed["ubuntu-latest"].style_conclusion)
+        self.assertIsNone(no_steps_parsed[("ubuntu-latest", None)].style_conclusion)
+
+    def test_split_matrix_jobs_and_aggregator_skip(self) -> None:
+        """Split formula jobs parse cleanly whilst aggregators and mismatched labels skip."""
+        run = gr.parse_run_info(make_run_payload())
+        agg = make_job(
+            10,
+            "ubuntu-latest",
+            extra_steps=[{"name": "Verify OS formula matrix", "conclusion": "success"}],
+        )
+        wrong_label = make_job(12, "ubuntu-latest")
+        wrong_label["labels"] = ["macos-latest"]
+        split = make_job(
+            11,
+            "ubuntu-latest",
+            formula_name="ozzit",
+            extra_steps=[
+                {"name": "Audit formula", "conclusion": "success"},
+                "ignored-non-dict",  # type: ignore[list-item]
+                {"name": "", "conclusion": "success"},
+                {
+                    "name": "Install formula",
+                    "conclusion": "success",
+                    "started_at": "2026-12-01T09:26:20Z",
+                },
+                {"name": "Test formula", "conclusion": "success"},
+            ],
+        )
+        jobs = gr.parse_jobs({"jobs": [agg, wrong_label, split]}, run)
+        self.assertEqual(list(jobs), [("ubuntu-latest", "ozzit")])
+        self.assertEqual(
+            jobs[("ubuntu-latest", "ozzit")].steps["Test formula"].conclusion, "success"
+        )
+
+    def test_provenance_validation_rejects_mismatches(self) -> None:
+        """validate_run_provenance rejects wrong workflow, event, branch, repo or URL."""
+        run = gr.parse_run_info(make_run_payload())
+        gr.validate_run_provenance(
+            run, "ryanduguid/homebrew-tap", "main", expected_run_id=46616423566
+        )
+        for field, value in [
+            ("id", 99999),
+            ("name", "Wrong workflow"),
+            ("path", ".github/workflows/evil.yml"),
+            ("event", "pull_request"),
+            ("head_branch", "evil"),
+            ("head_repository", {"full_name": "attacker/homebrew-tap"}),
+            ("html_url", "https://github.com/attacker/homebrew-tap/actions/runs/46616423566"),
+        ]:
+            bad_run = gr.parse_run_info(make_run_payload(**{field: value}))
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                gr.validate_run_provenance(
+                    bad_run, "ryanduguid/homebrew-tap", "main", expected_run_id=46616423566
+                )
 
     def test_invalid_jobs_payloads_raise(self) -> None:
         """Mismatched run/attempt, duplicate OS, booleans and bad types raise errors."""
@@ -208,14 +285,14 @@ class RunAndJobsTests(unittest.TestCase):
                 encoding="utf-8",
             )
             _, _, no_dir_logs = gr.load_offline_bundle(run_json, jobs_json, None)
-            self.assertIsNone(no_dir_logs["ubuntu-latest"])
+            self.assertIsNone(no_dir_logs[("ubuntu-latest", None)])
             _, _, missing_file_logs = gr.load_offline_bundle(
                 run_json, jobs_json, logs_dir
             )
-            self.assertIsNone(missing_file_logs["ubuntu-latest"])
+            self.assertIsNone(missing_file_logs[("ubuntu-latest", None)])
             (logs_dir / "10.log").write_text("ok\n", encoding="utf-8")
             _, _, present_logs = gr.load_offline_bundle(run_json, jobs_json, logs_dir)
-            self.assertEqual(present_logs["ubuntu-latest"], "ok\n")
+            self.assertEqual(present_logs[("ubuntu-latest", None)], "ok\n")
 
 
 if __name__ == "__main__":
