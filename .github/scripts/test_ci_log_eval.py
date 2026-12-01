@@ -91,6 +91,14 @@ class FormulaParsingTests(unittest.TestCase):
             )
             with self.assertRaises(ValueError):
                 cle.parse_formula(bad_url)
+            bad_suffix = root / "badsuffix.rb"
+            bad_suffix.write_text(
+                'class Badsuffix < Formula\n'
+                '  url "https://example.com/tool-1.2.3-a-b.tar.gz"\nend\n',
+                encoding="utf-8",
+            )
+            with self.assertRaises(ValueError):
+                cle.parse_formula(bad_suffix)
 
 
 class LogParsingAndEvaluationTests(unittest.TestCase):

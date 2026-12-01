@@ -12,7 +12,6 @@ OS_DISPLAY = {"ubuntu-latest": "Ubuntu", "macos-latest": "macOS"}
 
 _VERSION_RE = re.compile(r'^\s*version\s+"([^"]+)"', re.MULTILINE)
 _URL_RE = re.compile(r'^\s*url\s+"([^"]+)"', re.MULTILINE)
-_URL_VER_RE = re.compile(r"(?:^|[-_])v?(\d+(?:\.\d+)+(?:-[0-9A-Za-z]+)?)$")
 _BOTTLE_SHA_RE = re.compile(
     r'^\s*sha256\s+(?:cellar:\s+:\w+,\s+)?([a-z0-9_]+):\s+"[0-9a-f]{64}"'
 )
@@ -77,6 +76,12 @@ class FormulaOsResult:
     bottle_mode: str
 
 
+def _is_dotted_version(token: str) -> bool:
+    """Return True when token is dot-separated numeric parts like 1.4.0."""
+    parts = token.split(".")
+    return len(parts) >= 2 and all(part.isdigit() for part in parts)
+
+
 def _extract_version_from_url(url: str) -> str:
     """Extract formula version from an upstream archive URL."""
     filename = urlparse(url).path.rsplit("/", 1)[-1]
@@ -84,10 +89,17 @@ def _extract_version_from_url(url: str) -> str:
         if filename.endswith(suffix):
             filename = filename[: -len(suffix)]
             break
-    match = _URL_VER_RE.search(filename)
-    if not match:
-        raise ValueError(f"Could not extract version from formula URL: {url}")
-    return match.group(1)
+    tokens = filename.replace("_", "-").split("-")
+    for idx in range(len(tokens) - 1, -1, -1):
+        candidate = tokens[idx].removeprefix("v")
+        if not _is_dotted_version(candidate):
+            continue
+        if idx == len(tokens) - 1:
+            return candidate
+        if idx == len(tokens) - 2 and tokens[-1].isalnum():
+            return f"{candidate}-{tokens[-1]}"
+        break
+    raise ValueError(f"Could not extract version from formula URL: {url}")
 
 
 def _extract_bottle_tags(text: str) -> tuple[str, ...]:
