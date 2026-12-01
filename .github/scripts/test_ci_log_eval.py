@@ -156,10 +156,7 @@ class LogParsingAndEvaluationTests(unittest.TestCase):
         parsed = cle.parse_job_log(log)
         self.assertFalse(parsed.saw_no_change)
         self.assertEqual(parsed.order, ["ozzit"])
-        self.assertEqual(
-            parsed.events["ozzit"].poured_bottle,
-            "ozzit-3.8.0.x86_64_linux.bottle.tar.gz",
-        )
+        self.assertTrue(parsed.events["ozzit"].install_started)
         self.assertTrue(parsed.events["ozzit"].test_started)
 
     def test_missing_pending_and_missing_log_states(self) -> None:

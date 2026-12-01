@@ -41,7 +41,7 @@ _CITATION_RE = re.compile(
     r"^Last verified against \[`Test Homebrew formulae` run #(\d+) \(`(\d+)`\)\]"
     r"\(https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/actions/runs/(\d+)\) "
     r"on `\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z` "
-    r"\(`([A-Za-z0-9_./-]+)` at `(?:[0-9a-fA-F]{7,40}|unknown)`, "
+    r"\(`([A-Za-z0-9_./-]+)` at `[0-9a-f]{7,40}`, "
     r"event `(push|schedule|workflow_dispatch)`, result `[A-Za-z0-9_]+`\)\.$"
 )
 _TABLE_HEADER = "| Formula | Version | Audit | Test | Bottle |"
@@ -78,6 +78,11 @@ def _format_bottle_cell(
     tags = ", ".join(f"`{tag}`" for tag in formula.bottles)
     if ubuntu_res.bottle_mode == "poured" and macos_res.bottle_mode == "poured":
         return f"{tags} (poured in CI)"
+    if (
+        ubuntu_res.bottle_mode == "unverified"
+        and macos_res.bottle_mode == "unverified"
+    ):
+        return f"{tags} (unverified in legacy log)"
     return (
         f"{tags} ({OS_DISPLAY['ubuntu-latest']} {ubuntu_res.bottle_mode}, "
         f"{OS_DISPLAY['macos-latest']} {macos_res.bottle_mode})"
@@ -184,9 +189,9 @@ def render_ci_block(
     outcome = _require_safe_text(run.conclusion or run.status, "run.conclusion")
     created_at = _require_safe_text(run.created_at, "run.created_at")
     html_url = _require_safe_url(run.html_url)
-    short_sha = _require_safe_text(
-        run.head_sha[:7] if run.head_sha else "unknown", "run.head_sha"
-    )
+    if not re.fullmatch(r"[0-9a-f]{7,40}", run.head_sha):
+        raise ValueError(f"Invalid run.head_sha: {run.head_sha!r}")
+    short_sha = run.head_sha[:7]
     if expected_repo is not None and expected_branch is not None:
         validate_run_provenance(run, expected_repo, expected_branch)
     citation = (
@@ -316,6 +321,18 @@ def check_readme_structure(
     return errors
 
 
+def extract_cited_run_id(readme_text: str) -> int:
+    """Return the workflow run ID cited at the top of the README CI block."""
+    start_idx, end_idx = _extract_block_span(readme_text)
+    lines = [line.strip() for line in readme_text[start_idx:end_idx].strip().splitlines()]
+    if not lines:
+        raise ValueError("Missing run citation line")
+    match = _CITATION_RE.match(lines[0])
+    if not match or match.group(2) != match.group(4):
+        raise ValueError(f"Malformed run citation line: {lines[0]!r}")
+    return int(match.group(2))
+
+
 def _build_arg_parser() -> argparse.ArgumentParser:
     """Create CLI argument parser."""
     parser = argparse.ArgumentParser(
@@ -356,8 +373,8 @@ def _verify_readme_diff(readme_path: pathlib.Path, rendered_block: str) -> int:
 def main(argv: list[str] | None = None) -> int:
     """CLI entry point returning POSIX exit status."""
     args = _build_arg_parser().parse_args(argv)
-    formulas = load_formulas(args.formula_dir)
     if args.check_readme:
+        formulas = load_formulas(args.formula_dir)
         errors = check_readme_structure(
             args.readme.read_text(encoding="utf-8"), formulas,
             strict_inventory=args.strict_inventory,
@@ -370,10 +387,13 @@ def main(argv: list[str] | None = None) -> int:
         print("--run-json and --jobs-json must be supplied together", file=sys.stderr)
         return 2
     if args.run_json:
+        formulas = load_formulas(args.formula_dir)
         run, jobs, logs = load_offline_bundle(args.run_json, args.jobs_json, args.logs_dir)
     else:
         token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN")
-        run, jobs, logs = fetch_live_run_bundle(args.repo, args.run_id, args.branch, token)
+        run, jobs, logs, formulas = fetch_live_run_bundle(
+            args.repo, args.run_id, args.branch, token
+        )
     rows = build_rows(formulas, jobs, logs, run_conclusion=run.conclusion)
     rendered_block = render_ci_block(
         run, rows, expected_repo=args.repo, expected_branch=args.branch

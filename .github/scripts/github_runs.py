@@ -5,6 +5,7 @@ Requires Python 3.11+ for ``datetime.UTC`` and ``str.removeprefix``.
 
 from __future__ import annotations
 
+import base64
 import json
 import pathlib
 import re
@@ -15,8 +16,10 @@ from typing import NoReturn
 from ci_log_eval import (
     AGGREGATOR_STEP_NAME,
     STYLE_STEP_NAME,
+    FormulaSpec,
     JobRecord,
     StepOutcome,
+    parse_formula_text,
 )
 from https_safe import https_get
 
@@ -28,6 +31,9 @@ _ALLOWED_RUN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 
 _REPO_RE = re.compile(r"^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$")
 _BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_NEXT_LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="next"')
+_MAX_JOB_PAGES = 20
 _JOB_NAME_RE = re.compile(
     r"^test-formulae \((ubuntu-latest|macos-latest)(?:, ([a-z0-9-]+))?\)$"
 )
@@ -123,6 +129,8 @@ def validate_run_provenance(
     expected_url = f"https://github.com/{repo}/actions/runs/{run.run_id}"
     if run.html_url != expected_url:
         raise ValueError(f"Run html_url {run.html_url!r} != {expected_url!r}")
+    if not _COMMIT_SHA_RE.fullmatch(run.head_sha):
+        raise ValueError(f"Invalid run head_sha: {run.head_sha!r}")
 
 
 def _resolve_job_target(job: dict[str, object]) -> JobKey | None:
@@ -222,15 +230,22 @@ def _raise_http_error(action: str, status: int, headers: dict[str, str]) -> NoRe
     raise RuntimeError(f"GitHub API request failed (HTTP {status}) {action}")
 
 
-def _fetch_json(url: str, token: str | None) -> dict[str, object]:
-    """Fetch JSON object from GitHub REST API."""
+def _fetch_json_with_headers(
+    url: str, token: str | None
+) -> tuple[dict[str, object], dict[str, str]]:
+    """Fetch JSON object and lowercase response headers from GitHub REST API."""
     status, body, resp_headers = https_get(url, _github_headers(token))
     if status != 200:
         _raise_http_error(f"for {url}", status, resp_headers)
     data = json.loads(body.decode("utf-8"))
     if not isinstance(data, dict):
         raise TypeError(f"Expected JSON object from {url}")
-    return data
+    return data, resp_headers
+
+
+def _fetch_json(url: str, token: str | None) -> dict[str, object]:
+    """Fetch JSON object from GitHub REST API."""
+    return _fetch_json_with_headers(url, token)[0]
 
 
 def _fetch_job_log(repo: str, job_id: int, token: str | None) -> str | None:
@@ -276,10 +291,106 @@ def _select_repo_run(candidates: object, repo: str, branch: str) -> RunInfo:
     raise RuntimeError(f"No completed {WORKFLOW_FILE} runs found on branch {branch}")
 
 
+def _next_jobs_page_url(link_header: str | None, base_url: str) -> str | None:
+    """Extract and scope-validate next-page jobs URL from Link header."""
+    if not link_header:
+        return None
+    match = _NEXT_LINK_RE.search(link_header)
+    if not match:
+        return None
+    next_url = match.group(1)
+    if not next_url.startswith(f"{base_url}?"):
+        raise RuntimeError(f"Unexpected pagination target: {next_url!r}")
+    return next_url
+
+
+def _update_expected_total(payload: dict[str, object], expected_total: int | None) -> int | None:
+    """Validate optional jobs total_count consistency across paginated pages."""
+    if "total_count" not in payload:
+        return expected_total
+    page_total = _require_pos_int(payload.get("total_count"), "jobs total_count", allow_zero=True)
+    if expected_total is not None and page_total != expected_total:
+        raise RuntimeError(f"Inconsistent jobs total_count: {page_total} != {expected_total}")
+    return page_total
+
+
+def _fetch_all_jobs(repo: str, run: RunInfo, token: str | None) -> dict[JobKey, JobRecord]:
+    """Fetch all attempt jobs across paginated GitHub REST pages."""
+    base_url = (
+        f"https://{API_HOST}/repos/{repo}/actions/runs/{run.run_id}"
+        f"/attempts/{run.run_attempt}/jobs"
+    )
+    next_url: str | None = f"{base_url}?per_page=100"
+    seen_urls: set[str] = set()
+    all_jobs: list[object] = []
+    expected_total: int | None = None
+    for _ in range(_MAX_JOB_PAGES):
+        if next_url in seen_urls:
+            raise RuntimeError(f"Pagination loop detected at {next_url}")
+        seen_urls.add(next_url)
+        payload, headers = _fetch_json_with_headers(next_url, token)
+        expected_total = _update_expected_total(payload, expected_total)
+        page_jobs = payload.get("jobs")
+        if not isinstance(page_jobs, list):
+            raise TypeError("Jobs payload missing jobs list")
+        all_jobs.extend(page_jobs)
+        next_url = _next_jobs_page_url(headers.get("link"), base_url)
+        if next_url is None:
+            if expected_total is not None and len(all_jobs) != expected_total:
+                raise RuntimeError(f"Incomplete jobs response: {len(all_jobs)} != {expected_total}")
+            return parse_jobs({"jobs": all_jobs}, run)
+    raise RuntimeError(f"Exceeded {_MAX_JOB_PAGES} job pages for run {run.run_id}")
+
+
+def _parse_formula_tree_entry(entry: object) -> tuple[str, str] | None:
+    """Return (stem, blob_sha) for a top-level .rb blob entry, else None."""
+    if not isinstance(entry, dict) or entry.get("type") != "blob":
+        return None
+    rel_path = str(entry.get("path") or "")
+    blob_sha = str(entry.get("sha") or "")
+    if "/" in rel_path or not rel_path.endswith(".rb"):
+        return None
+    if not _COMMIT_SHA_RE.fullmatch(blob_sha):
+        raise ValueError(f"Invalid blob sha for {rel_path}: {blob_sha!r}")
+    return rel_path[:-3], blob_sha
+
+
+def _extract_formula_entries(tree_payload: dict[str, object], head_sha: str) -> list[tuple[str, str]]:
+    """Extract sorted (formula_stem, blob_sha) pairs from a Git tree payload."""
+    if tree_payload.get("truncated"):
+        raise RuntimeError(f"Formula tree truncated at {head_sha}")
+    raw_entries = tree_payload.get("tree")
+    if not isinstance(raw_entries, list):
+        raise TypeError("Formula tree payload missing tree list")
+    entries = [
+        parsed
+        for entry in raw_entries
+        if (parsed := _parse_formula_tree_entry(entry)) is not None
+    ]
+    if not entries:
+        raise ValueError(f"No formula files found in tree {head_sha}:Formula")
+    return sorted(entries, key=lambda item: item[0])
+
+
+def _fetch_run_formulas(repo: str, head_sha: str, token: str | None) -> list[FormulaSpec]:
+    """Load all Formula/*.rb definitions directly from head_sha via Git Data API."""
+    tree_url = f"https://{API_HOST}/repos/{repo}/git/trees/{head_sha}:Formula"
+    entries = _extract_formula_entries(_fetch_json(tree_url, token), head_sha)
+    formulas: list[FormulaSpec] = []
+    for stem, blob_sha in entries:
+        blob = _fetch_json(f"https://{API_HOST}/repos/{repo}/git/blobs/{blob_sha}", token)
+        content = blob.get("content")
+        if blob.get("encoding") != "base64" or not isinstance(content, str):
+            raise ValueError(f"Unexpected blob encoding for {stem}.rb")
+        text = base64.b64decode(content).decode("utf-8")
+        formulas.append(parse_formula_text(stem, text, source=f"{head_sha}:Formula/{stem}.rb"))
+    return formulas
+
+
 def fetch_live_run_bundle(
     repo: str, run_id: int | None, branch: str, token: str | None
-) -> tuple[RunInfo, dict[JobKey, JobRecord], dict[JobKey, str | None]]:
-    """Fetch run metadata, attempt-bound jobs and job logs from GitHub REST API."""
+) -> tuple[RunInfo, dict[JobKey, JobRecord], dict[JobKey, str | None], list[FormulaSpec]]:
+    """Fetch run metadata, paginated jobs, logs and commit-bound formulas."""
     _validate_repo_and_branch(repo, branch)
     if run_id is not None:
         _require_pos_int(run_id, "run_id")
@@ -293,13 +404,10 @@ def fetch_live_run_bundle(
         )
         run = _select_repo_run(_fetch_json(runs_url, token).get("workflow_runs"), repo, branch)
 
-    jobs_url = (
-        f"https://{API_HOST}/repos/{repo}/actions/runs/{run.run_id}"
-        f"/attempts/{run.run_attempt}/jobs?per_page=100"
-    )
-    jobs = parse_jobs(_fetch_json(jobs_url, token), run)
+    jobs = _fetch_all_jobs(repo, run, token)
     logs = {key: _fetch_job_log(repo, job.job_id, token) for key, job in jobs.items()}
-    return run, jobs, logs
+    formulas = _fetch_run_formulas(repo, run.head_sha, token)
+    return run, jobs, logs, formulas
 
 
 def load_offline_bundle(

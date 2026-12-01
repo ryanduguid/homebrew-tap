@@ -241,6 +241,8 @@ class RunAndJobsTests(unittest.TestCase):
             ("path", ".github/workflows/evil.yml"),
             ("event", "pull_request"),
             ("head_branch", "evil"),
+            ("head_sha", "not-a-sha"),
+            ("head_sha", "A" * 40),
             ("head_repository", {"full_name": "attacker/homebrew-tap"}),
             ("html_url", "https://github.com/attacker/homebrew-tap/actions/runs/46616423566"),
         ]:

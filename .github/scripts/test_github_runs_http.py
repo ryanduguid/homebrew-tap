@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import unittest
 from unittest import mock
@@ -14,6 +15,52 @@ from test_github_runs import (
     make_job,
     make_run_payload,
 )
+
+_SHA_ALPHA = "1" * 40
+_SHA_OZZIT = "2" * 40
+_SHA_SUB = "3" * 40
+_ALPHA_B64 = base64.b64encode(
+    b'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-1.0.0.tar.gz"\nend\n'
+).decode("ascii")
+_OZZIT_B64 = base64.b64encode(
+    (
+        'class Ozzit < Formula\n  url "https://example.com/v3.8.0.tar.gz"\n'
+        f'  bottle do\n    sha256 arm64_tahoe: "{"a" * 64}"\n'
+        f'    sha256 x86_64_linux: "{"b" * 64}"\n  end\nend\n'
+    ).encode()
+).decode("ascii")
+
+
+def _formula_routes(repo: str) -> dict[tuple[str, str], list[FakeHttpsResponse]]:
+    """Build mocked Git Tree and Blob responses for commit-bound formula loading."""
+    head_sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+    tree_body = json.dumps(
+        {
+            "truncated": False,
+            "tree": [
+                {"type": "tree", "path": "nested", "sha": _SHA_SUB},
+                {"type": "blob", "path": "README.md", "sha": _SHA_SUB},
+                {"type": "blob", "path": "alpha-cli.rb", "sha": _SHA_ALPHA},
+                {"type": "blob", "path": "ozzit.rb", "sha": _SHA_OZZIT},
+            ],
+        }
+    ).encode()
+    alpha_blob = json.dumps({"encoding": "base64", "content": _ALPHA_B64}).encode()
+    ozzit_blob = json.dumps({"encoding": "base64", "content": _OZZIT_B64}).encode()
+    return {
+        ("api.github.com", f"/repos/{repo}/git/trees/{head_sha}:Formula"): [
+            FakeHttpsResponse(200, tree_body),
+            FakeHttpsResponse(200, tree_body),
+        ],
+        ("api.github.com", f"/repos/{repo}/git/blobs/{_SHA_ALPHA}"): [
+            FakeHttpsResponse(200, alpha_blob),
+            FakeHttpsResponse(200, alpha_blob),
+        ],
+        ("api.github.com", f"/repos/{repo}/git/blobs/{_SHA_OZZIT}"): [
+            FakeHttpsResponse(200, ozzit_blob),
+            FakeHttpsResponse(200, ozzit_blob),
+        ],
+    }
 
 
 def _success_routes(
@@ -62,6 +109,7 @@ def _success_routes(
         ("api.github.com", f"/repos/{repo}/actions/runs/46616423566"): [
             FakeHttpsResponse(200, json.dumps(run_payload).encode())
         ],
+        **_formula_routes(repo),
     }
 
 
@@ -75,10 +123,11 @@ class LiveFetchSecurityTests(unittest.TestCase):
             "https_safe.socket.getaddrinfo",
             return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
         ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory):
-            run, jobs, logs = gr.fetch_live_run_bundle(
+            run, jobs, logs, formulas = gr.fetch_live_run_bundle(
                 "ryanduguid/homebrew-tap", None, "main", "secret-token"
             )
             self.assertEqual(run.run_id, 46616423566)
+            self.assertEqual([f.name for f in formulas], ["alpha-cli", "ozzit"])
             self.assertEqual(set(jobs), {("ubuntu-latest", None), ("macos-latest", None)})
             self.assertIsNone(logs[("macos-latest", None)])
             same_host = next(item for item in factory.recorded if item[1] == "/v2/job10?sig=1")
@@ -88,7 +137,7 @@ class LiveFetchSecurityTests(unittest.TestCase):
             )
             self.assertNotIn("Authorization", cross_host[2])
 
-            run2, _, logs2 = gr.fetch_live_run_bundle(
+            run2, _, logs2, _ = gr.fetch_live_run_bundle(
                 "ryanduguid/homebrew-tap", 46616423566, "main", None
             )
             self.assertEqual(run2.run_id, 46616423566)
@@ -99,7 +148,7 @@ class LiveFetchSecurityTests(unittest.TestCase):
             "https_safe.socket.getaddrinfo",
             return_value=[(2, 1, 6, "", ("93.184.216.34", 443))],
         ), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=dot_factory):
-            dot_run, _, _ = gr.fetch_live_run_bundle("ryanduguid/.github", None, "main", None)
+            dot_run, _, _, _ = gr.fetch_live_run_bundle("ryanduguid/.github", None, "main", None)
             self.assertEqual(dot_run.run_id, 46616423566)
 
     def test_invalid_repo_branch_and_run_id_rejected(self) -> None:
@@ -209,7 +258,6 @@ class LiveFetchSecurityTests(unittest.TestCase):
         ):
             gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
 
-
     def test_live_run_id_rejects_mismatched_provenance(self) -> None:
         """Explicit --run-id rejects pull_request, wrong workflow/branch/repo or URL."""
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
@@ -240,6 +288,60 @@ class LiveFetchSecurityTests(unittest.TestCase):
                 self.assertRaises(ValueError),
             ):
                 gr.fetch_live_run_bundle("ryanduguid/homebrew-tap", 46616423566, "main", None)
+
+    def test_jobs_pagination_follows_next_and_rejects_truncation(self) -> None:
+        """Paginated job pages aggregate cleanly and reject bad links, totals or loops."""
+        run = gr.parse_run_info(make_run_payload())
+        base = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566/attempts/1/jobs"
+        p1_url, p2_url = f"{base}?per_page=100", f"{base}?per_page=100&page=2"
+        p1_link = f'<https://api.github.com{p2_url}>; rel="next"'
+        p1_body = json.dumps({"total_count": 2, "jobs": [make_job(10, "ubuntu-latest")]}).encode()
+        p2_body = json.dumps({"total_count": 2, "jobs": [make_job(11, "macos-latest")]}).encode()
+
+        ok_factory = FakeHttpsConnectionFactory({
+            ("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})],
+            ("api.github.com", p2_url): [FakeHttpsResponse(200, p2_body, headers={"Link": '<https://api.github.com/prev>; rel="prev"'})],
+        })
+        with mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=ok_factory):
+            jobs = gr._fetch_all_jobs("ryanduguid/homebrew-tap", run, None)
+        self.assertEqual(set(jobs), {("ubuntu-latest", None), ("macos-latest", None)})
+
+        error_cases: list[tuple[dict[tuple[str, str], list[FakeHttpsResponse]], type[Exception]]] = [
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": '<https://evil.invalid/j?p=2>; rel="next"'})]}, RuntimeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})], ("api.github.com", p2_url): [FakeHttpsResponse(200, json.dumps({"total_count": 3, "jobs": []}).encode())]}, RuntimeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"total_count": 5, "jobs": [make_job(10, "ubuntu-latest")]}).encode())]}, RuntimeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"jobs": "bad"}).encode())]}, TypeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})], ("api.github.com", p2_url): [FakeHttpsResponse(200, p2_body, headers={"Link": f'<https://api.github.com{p1_url}>; rel="next"'})]}, RuntimeError),
+        ]
+        for routes, exc_cls in error_cases:
+            factory = FakeHttpsConnectionFactory(routes)
+            with self.subTest(exc_cls=exc_cls), mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory), self.assertRaises(exc_cls):
+                gr._fetch_all_jobs("ryanduguid/homebrew-tap", run, None)
+
+        p3_url = f"{base}?per_page=100&page=3"
+        cap_factory = FakeHttpsConnectionFactory({
+            ("api.github.com", p1_url): [FakeHttpsResponse(200, b'{"jobs": []}', headers={"Link": p1_link})],
+            ("api.github.com", p2_url): [FakeHttpsResponse(200, b'{"jobs": []}', headers={"Link": f'<https://api.github.com{p3_url}>; rel="next"'})],
+        })
+        with mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=cap_factory), mock.patch.object(gr, "_MAX_JOB_PAGES", 2), self.assertRaisesRegex(RuntimeError, "Exceeded"):
+            gr._fetch_all_jobs("ryanduguid/homebrew-tap", run, None)
+
+    def test_fetch_run_formulas_rejects_truncation_and_bad_blobs(self) -> None:
+        """Commit-bound formula loading rejects truncated trees, empty sets and bad blobs."""
+        sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+        tree_url = f"/repos/ryanduguid/homebrew-tap/git/trees/{sha}:Formula"
+        blob_url = f"/repos/ryanduguid/homebrew-tap/git/blobs/{_SHA_ALPHA}"
+        cases: list[tuple[dict[tuple[str, str], list[FakeHttpsResponse]], type[Exception]]] = [
+            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
+            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
+            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": "bad"}]}).encode())]}, ValueError),
+            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "sub", "sha": _SHA_SUB}]}).encode())]}, ValueError),
+            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": _SHA_ALPHA}]}).encode())], ("api.github.com", blob_url): [FakeHttpsResponse(200, json.dumps({"encoding": "utf-8", "content": "x"}).encode())]}, ValueError),
+        ]
+        for routes, exc_cls in cases:
+            factory = FakeHttpsConnectionFactory(routes)
+            with self.subTest(exc_cls=exc_cls), mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory), self.assertRaises(exc_cls):
+                gr._fetch_run_formulas("ryanduguid/homebrew-tap", sha, None)
 
 
 if __name__ == "__main__":

@@ -47,7 +47,7 @@ def _write_offline_fixture(root: pathlib.Path) -> tuple[pathlib.Path, ...]:
     run_json, jobs_json, logs_dir = root / "run.json", root / "jobs.json", root / "logs"
     logs_dir.mkdir()
     run_json.write_text(
-        json.dumps(make_run_payload(head_sha="", conclusion=None, status="completed")),
+        json.dumps(make_run_payload(conclusion=None, status="completed")),
         encoding="utf-8",
     )
     jobs_json.write_text(
@@ -101,7 +101,7 @@ class ReadmeAndCliTests(unittest.TestCase):
         self.assertEqual(rows[0].bottle, "Source only")
         self.assertEqual(
             rows[1].bottle,
-            "`arm64_tahoe`, `x86_64_linux` (Ubuntu source fallback, macOS poured)",
+            "`arm64_tahoe`, `x86_64_linux` (unverified in legacy log)",
         )
         u_job = cle.JobRecord(7, "ubuntu-latest", "completed", "success", "success")
         m_job = cle.JobRecord(9, "macos-latest", "completed", "cancelled", "success")
@@ -112,6 +112,10 @@ class ReadmeAndCliTests(unittest.TestCase):
         )
         self.assertEqual(mixed_rows[0].audit, "Pass (Ubuntu), Cancelled (no log) (macOS)")
         self.assertEqual(mixed_rows[0].bottle, "None")
+        self.assertEqual(
+            mixed_rows[1].bottle,
+            "`arm64_tahoe`, `x86_64_linux` (Ubuntu unverified, macOS not run)",
+        )
 
     def test_live_readme_structure_matches_repository(self) -> None:
         """Current repository README passes structural check."""
@@ -250,9 +254,19 @@ class ReadmeAndCliTests(unittest.TestCase):
                 )
 
     def test_cli_live_mode_and_main_guard(self) -> None:
-        """CLI live --run-id mode and python __main__ guard work end-to-end."""
+        """CLI live --run-id mode binds formulas to run commit rather than local Formula."""
+        import base64
+
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
+        head_sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+        blob_sha = "1" * 40
+        alpha_b64 = base64.b64encode(
+            b'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-2.0.0.tar.gz"\nend\n'
+        ).decode("ascii")
         jobs_body = json.dumps({"jobs": [make_job(10, "ubuntu-latest")]}).encode()
+        tree_body = json.dumps(
+            {"truncated": False, "tree": [{"type": "blob", "path": "alpha-cli.rb", "sha": blob_sha}]}
+        ).encode()
         routes = {
             ("api.github.com", run_path): [
                 FakeHttpsResponse(200, json.dumps(make_run_payload()).encode())
@@ -263,8 +277,15 @@ class ReadmeAndCliTests(unittest.TestCase):
             ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [
                 FakeHttpsResponse(404, b"missing")
             ],
+            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{head_sha}:Formula"): [
+                FakeHttpsResponse(200, tree_body)
+            ],
+            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/blobs/{blob_sha}"): [
+                FakeHttpsResponse(200, json.dumps({"encoding": "base64", "content": alpha_b64}).encode())
+            ],
         }
         factory = FakeHttpsConnectionFactory(routes)
+        out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp:
             fdir = _write_offline_fixture(pathlib.Path(tmp))[0]
             with (
@@ -274,10 +295,11 @@ class ReadmeAndCliTests(unittest.TestCase):
                 ),
                 mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory),
                 mock.patch.dict(os.environ, {"GH_TOKEN": "", "GITHUB_TOKEN": "tok-gh"}),
-                contextlib.redirect_stdout(io.StringIO()),
+                contextlib.redirect_stdout(out),
             ):
                 code = rct.main(["--formula-dir", str(fdir), "--run-id", "46616423566"])
             self.assertEqual(code, 0)
+            self.assertIn("| `alpha-cli` | 2.0.0 |", out.getvalue())
             self.assertEqual(factory.recorded[0][2].get("Authorization"), "Bearer tok-gh")
 
     def test_module_main_guard(self) -> None:
@@ -291,7 +313,7 @@ class ReadmeAndCliTests(unittest.TestCase):
             runpy.run_path(str(SCRIPT_DIR / "render_ci_table.py"), run_name="__main__")
         self.assertEqual(ctx.exception.code, 0)
 
-    def _split_fixture_block(self) -> tuple[list[cle.FormulaSpec], gr.RunInfo, list[rct.TableRow]]:
+    def _split_fixture_block(self) -> tuple[list[cle.FormulaSpec], gr.RunInfo, list[rct.FormulaRow]]:
         """Build a small two-formula split-matrix fixture for rendering tests."""
         formulas = [
             cle.FormulaSpec(name="alpha-cli", version="1.0.0", bottles=()),
@@ -311,6 +333,7 @@ class ReadmeAndCliTests(unittest.TestCase):
                 cle.TEST_STEP_NAME,
             )
         }
+        steps[cle.SOURCE_STEP_NAME] = cle.StepOutcome("skipped")
         split_jobs = {
             ("ubuntu-latest", "ozzit"): cle.JobRecord(
                 10, "ubuntu-latest", "completed", "success", "success", "ozzit", steps
@@ -332,25 +355,33 @@ class ReadmeAndCliTests(unittest.TestCase):
                 "`arm64_tahoe`, `x86_64_linux` (poured in CI)",
             ),
         )
-        with self.assertRaises(ValueError):
-            rct.render_ci_block(
-                replace(
-                    run,
-                    html_url="https://github.com/other/homebrew-tap/actions/runs/46616423566",
-                ),
-                rows,
-                expected_repo="ryanduguid/homebrew-tap",
-                expected_branch="main",
-            )
+        for bad_run in [
+            replace(run, head_sha="not-a-sha"),
+            replace(run, html_url="https://github.com/other/homebrew-tap/actions/runs/46616423566"),
+        ]:
+            with self.assertRaises(ValueError):
+                rct.render_ci_block(
+                    bad_run,
+                    rows,
+                    expected_repo="ryanduguid/homebrew-tap",
+                    expected_branch="main",
+                )
 
-    def test_readme_provenance_and_version_mismatch_checks(self) -> None:
-        """README repo, branch, event and formula version mismatches fail cleanly."""
+    def test_readme_provenance_version_and_extract_cited_run_id(self) -> None:
+        """README provenance, version mismatches and cited-run extraction validate strictly."""
         formulas, run, rows = self._split_fixture_block()
         rendered = rct.render_ci_block(
             run, rows, expected_repo="ryanduguid/homebrew-tap", expected_branch="main"
         )
         ok_readme = f"# Tap\n{rct.START_MARKER}\n{rendered}\n{rct.END_MARKER}\n"
         self.assertEqual(rct.check_readme_structure(ok_readme, formulas), [])
+        self.assertEqual(rct.extract_cited_run_id(ok_readme), 46616423566)
+        for bad_readme in [
+            f"{rct.START_MARKER}\n   \n{rct.END_MARKER}",
+            f"{rct.START_MARKER}\nmalformed citation\n{rct.END_MARKER}",
+        ]:
+            with self.assertRaises(ValueError):
+                rct.extract_cited_run_id(bad_readme)
         for bad_readme, kw in [
             (ok_readme, {"expected_repo": "other/homebrew-tap"}),
             (ok_readme, {"expected_branch": "dev"}),

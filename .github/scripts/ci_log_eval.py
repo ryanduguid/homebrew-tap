@@ -16,6 +16,7 @@ AUDIT_STEP_NAME = "Audit formula"
 INSTALL_STEP_NAME = "Install formula"
 RECEIPT_STEP_NAME = "Record install receipt"
 POURED_STEP_NAME = "Note poured from bottle"
+SOURCE_STEP_NAME = "Note built from source"
 TEST_STEP_NAME = "Test formula"
 COMBINED_STEP_NAME = "Audit, install and test changed or all formulae"
 AGGREGATOR_STEP_NAME = "Verify OS formula matrix"
@@ -32,9 +33,6 @@ _TS_RE = re.compile(r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.\d+)?Z ")
 _AUDIT_RE = re.compile(r"^=== Auditing ([a-z0-9-]+) ===$")
 _INSTALL_RE = re.compile(r"^=== Installing ([a-z0-9-]+) \(([^)]+)\) ===$")
 _TEST_RE = re.compile(r"^=== Testing ([a-z0-9-]+) ===$")
-_POURING_RE = re.compile(
-    r"^==> Pouring (([a-z0-9-]+)-(\d\S*\.bottle(?:\.\d+)?\.tar\.gz))$"
-)
 NO_CHANGE_LINE = "No formula changed: nothing to audit, install or test."
 _ARCHIVE_SUFFIXES = (".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".zip")
 
@@ -76,8 +74,6 @@ class FormulaEvents:
 
     audit_started: bool = False
     install_started: bool = False
-    install_flags: tuple[str, ...] = ()
-    poured_bottle: str | None = None
     test_started: bool = False
 
 
@@ -158,20 +154,28 @@ def validate_formula_metadata(name: str, version: str) -> None:
         raise ValueError(f"Unsafe formula version for {name}: {version!r}")
 
 
-def parse_formula(path: pathlib.Path) -> FormulaSpec:
-    """Parse formula name, version and declared bottle tags from a Ruby file."""
-    text = path.read_text(encoding="utf-8")
+def parse_formula_text(
+    name: str, text: str, source: str = "<formula>"
+) -> FormulaSpec:
+    """Parse formula name, version and declared bottle tags from Ruby text."""
     ver_match = _VERSION_RE.search(text)
     if ver_match:
         version = ver_match.group(1)
     else:
         url_match = _URL_RE.search(text)
         if not url_match:
-            raise ValueError(f"{path}: missing both version and url declarations")
+            raise ValueError(f"{source}: missing both version and url declarations")
         version = _extract_version_from_url(url_match.group(1))
-    validate_formula_metadata(path.stem, version)
+    validate_formula_metadata(name, version)
     return FormulaSpec(
-        name=path.stem, version=version, bottles=_extract_bottle_tags(text)
+        name=name, version=version, bottles=_extract_bottle_tags(text)
+    )
+
+
+def parse_formula(path: pathlib.Path) -> FormulaSpec:
+    """Parse formula name, version and declared bottle tags from a Ruby file."""
+    return parse_formula_text(
+        path.stem, path.read_text(encoding="utf-8"), source=str(path)
     )
 
 
@@ -194,29 +198,19 @@ def parse_job_log(log_text: str) -> ParsedLog:
     saw_no_change = False
     order: list[str] = []
     events: dict[str, FormulaEvents] = {}
-    current_install: str | None = None
     for raw_line in log_text.splitlines():
         line = strip_log_line(raw_line)
         if line == NO_CHANGE_LINE:
-            saw_no_change, current_install = True, None
+            saw_no_change = True
             continue
         if match := _AUDIT_RE.match(line):
             name = match.group(1)
-            current_install = None
             events.setdefault(name, FormulaEvents()).audit_started = True
             if name not in order:
                 order.append(name)
         elif match := _INSTALL_RE.match(line):
-            name = match.group(1)
-            ev = events.setdefault(name, FormulaEvents())
-            ev.install_started, ev.install_flags = True, tuple(match.group(2).split())
-            current_install = name
-        elif match := _POURING_RE.match(line):
-            filename, poured_name = match.group(1), match.group(2)
-            if current_install is not None and poured_name == current_install:
-                events[current_install].poured_bottle = filename
+            events.setdefault(match.group(1), FormulaEvents()).install_started = True
         elif match := _TEST_RE.match(line):
-            current_install = None
             events.setdefault(match.group(1), FormulaEvents()).test_started = True
     return ParsedLog(saw_no_change=saw_no_change, order=order, events=events)
 
@@ -251,6 +245,7 @@ def is_split_job(job: JobRecord) -> bool:
             INSTALL_STEP_NAME,
             RECEIPT_STEP_NAME,
             POURED_STEP_NAME,
+            SOURCE_STEP_NAME,
             TEST_STEP_NAME,
         )
     )
@@ -258,16 +253,15 @@ def is_split_job(job: JobRecord) -> bool:
 
 def _split_bottle_mode(formula: FormulaSpec, job: JobRecord) -> str:
     """Resolve split-job bottle status strictly from verified receipt step outcomes."""
-    if not formula.bottles:
-        return "source"
     receipt_step = job.steps.get(RECEIPT_STEP_NAME)
     poured_step = job.steps.get(POURED_STEP_NAME)
-    if receipt_step is None or poured_step is None:
+    source_step = job.steps.get(SOURCE_STEP_NAME)
+    if receipt_step is None or poured_step is None or source_step is None:
         return "unknown"
-    if poured_step.conclusion == "success":
-        return "poured"
-    if poured_step.conclusion == "skipped":
-        return "source fallback"
+    if poured_step.conclusion == "success" and source_step.conclusion == "skipped":
+        return "poured" if formula.bottles else "unknown"
+    if source_step.conclusion == "success" and poured_step.conclusion == "skipped":
+        return "source fallback" if formula.bottles else "source"
     return "unknown"
 
 
@@ -339,14 +333,12 @@ def _evaluate_absent_formula(
 
 
 def _bottle_mode_for_event(formula: FormulaSpec, ev: FormulaEvents) -> str:
-    """Determine how a formula was installed in CI from its legacy log events."""
+    """Determine legacy log bottle status without trusting stdout markers."""
     if not ev.install_started:
         return "not run"
-    if "--build-from-source" in ev.install_flags:
-        return "source fallback" if formula.bottles else "source"
-    if ev.poured_bottle:
-        return "poured"
-    return "bottle"
+    if not formula.bottles:
+        return "source"
+    return "unverified"
 
 
 def _combined_step_state(job: JobRecord) -> tuple[bool, str | None]:

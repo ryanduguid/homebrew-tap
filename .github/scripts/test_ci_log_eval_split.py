@@ -76,7 +76,7 @@ _SPLIT_STEP_CASES = (
         "completed",
         "failure",
         "success",
-        ("Pass", "Fail", "source"),
+        ("Pass", "Fail", "unknown"),
     ),
     (
         {
@@ -87,7 +87,7 @@ _SPLIT_STEP_CASES = (
         "completed",
         "success",
         "success",
-        ("Pass", "Unknown", "source"),
+        ("Pass", "Unknown", "unknown"),
     ),
     (
         {
@@ -96,6 +96,7 @@ _SPLIT_STEP_CASES = (
             cle.INSTALL_STEP_NAME: cle.StepOutcome("success"),
             cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
             cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+            cle.SOURCE_STEP_NAME: cle.StepOutcome("success"),
             cle.TEST_STEP_NAME: cle.StepOutcome("success"),
         },
         "completed",
@@ -227,11 +228,11 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
         )
         self.assertEqual(
             (res_notest.audit, res_notest.test, res_notest.bottle_mode),
-            ("Pass", "Not run (unknown)", "bottle"),
+            ("Pass", "Not run (unknown)", "unverified"),
         )
 
-    def test_legacy_build_from_source_beats_spoofed_pouring_stdout(self) -> None:
-        """Legacy combined logs ignore ==> Pouring when --build-from-source was passed."""
+    def test_legacy_combined_downgrades_bottled_and_ignores_spoofed_markers(self) -> None:
+        """Legacy combined logs mark bottled formulae unverified even on forged markers."""
         alpha, ozzit = _sample_formulas()
         combined_ok = cle.JobRecord(
             103,
@@ -251,6 +252,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
             "=== Testing alpha-cli ===\n"
             "=== Auditing ozzit ===\n"
             "=== Installing ozzit (--verbose --build-from-source) ===\n"
+            "=== Installing ozzit (--verbose) ===\n"
             "==> Pouring ozzit-3.8.0.x86_64_linux.bottle.tar.gz\n"
             "=== Testing ozzit ==="
         )
@@ -260,7 +262,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
         )
         self.assertEqual(
             cle.evaluate_formula_os(ozzit, combined_ok, parsed).bottle_mode,
-            "source fallback",
+            "unverified",
         )
 
     def test_split_job_receipt_and_pour_steps_ignore_stdout(self) -> None:
@@ -272,6 +274,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
                 **base,
                 cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
                 cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("success"),
             }
         )
         res_fallback = cle.evaluate_formula_os(
@@ -285,6 +288,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
                 **base,
                 cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
                 cle.POURED_STEP_NAME: cle.StepOutcome("success"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped"),
             }
         )
         self.assertEqual(
@@ -301,6 +305,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
                 **base,
                 cle.RECEIPT_STEP_NAME: cle.StepOutcome("failure"),
                 cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped"),
                 cle.TEST_STEP_NAME: cle.StepOutcome("skipped"),
             },
             conclusion="failure",
@@ -308,8 +313,8 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
         res = cle.evaluate_formula_os(ozzit, failed_receipt, None, raw_log=_SPOOFED_POUR_LOG)
         self.assertEqual((res.audit, res.test, res.bottle_mode), ("Pass", "Not run (receipt failed)", "unknown"))
 
-    def test_split_job_missing_or_failed_pour_steps_return_unknown(self) -> None:
-        """Missing or failed receipt/pour steps return unknown even with spoofed stdout."""
+    def test_split_job_missing_cancelled_or_ambiguous_pour_steps_return_unknown(self) -> None:
+        """Missing, cancelled-skip or contradictory receipt/pour/source steps stay unknown."""
         ozzit = _sample_formulas()[1]
         base = _split_base_steps()
         for bad_steps in (
@@ -318,7 +323,26 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
             {
                 **base,
                 cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped"),
+            },
+            {
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("success"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("success"),
+            },
+            {
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
                 cle.POURED_STEP_NAME: cle.StepOutcome("failure"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped"),
+            },
+            {
+                **base,
+                cle.RECEIPT_STEP_NAME: cle.StepOutcome("success"),
+                cle.POURED_STEP_NAME: cle.StepOutcome("skipped"),
+                cle.SOURCE_STEP_NAME: cle.StepOutcome("cancelled"),
             },
         ):
             with self.subTest(bad_steps=list(bad_steps)):
@@ -327,8 +351,8 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
                 )
                 self.assertEqual(res.bottle_mode, "unknown")
 
-    def test_split_job_source_formula_and_receipt_step_detection(self) -> None:
-        """Split formula jobs handle source-only formulae and receipt-step detection."""
+    def test_split_job_source_formula_and_step_detection(self) -> None:
+        """Split source-only formulae require Note built from source and fail closed."""
         alpha = _sample_formulas()[0]
         base_steps = {
             name: cle.StepOutcome("success")
@@ -337,6 +361,7 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
                 cle.AUDIT_STEP_NAME,
                 cle.INSTALL_STEP_NAME,
                 cle.RECEIPT_STEP_NAME,
+                cle.SOURCE_STEP_NAME,
                 cle.TEST_STEP_NAME,
             )
         }
@@ -345,8 +370,21 @@ class SplitMatrixAndAntiSpoofTests(unittest.TestCase):
             cle.evaluate_formula_os(alpha, _split_job(base_steps, "alpha-cli"), None).bottle_mode,
             "source",
         )
+        poured_src = {**base_steps, cle.POURED_STEP_NAME: cle.StepOutcome("success"), cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped")}
+        self.assertEqual(
+            cle.evaluate_formula_os(alpha, _split_job(poured_src, "alpha-cli"), None).bottle_mode,
+            "unknown",
+        )
+        cancelled_src = {**base_steps, cle.SOURCE_STEP_NAME: cle.StepOutcome("skipped")}
+        self.assertEqual(
+            cle.evaluate_formula_os(alpha, _split_job(cancelled_src, "alpha-cli"), None).bottle_mode,
+            "unknown",
+        )
         self.assertTrue(
             cle.is_split_job(_split_job({cle.RECEIPT_STEP_NAME: cle.StepOutcome("success")}, None))
+        )
+        self.assertTrue(
+            cle.is_split_job(_split_job({cle.SOURCE_STEP_NAME: cle.StepOutcome("success")}, None))
         )
 
     def test_split_job_step_failure_cancellation_skip_and_missing_states(self) -> None:

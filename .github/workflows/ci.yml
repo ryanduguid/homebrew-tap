@@ -27,7 +27,6 @@ jobs:
     outputs:
       matrix: ${{ steps.select.outputs.matrix }}
       has_work: ${{ steps.select.outputs.has_work }}
-      formula_changed: ${{ steps.select.outputs.formula_changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,66 +40,39 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
+          changed_file="$RUNNER_TEMP/changed-formulae.txt"
+          : > "$changed_file"
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
+            git diff --name-only --no-renames "$BASE_SHA" HEAD -- 'Formula/*.rb' > "$changed_file"
+            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml .github/scripts; then
+              ci_changed=false
+            else
+              ci_changed=true
+            fi
+            python3 .github/scripts/ci_workflow_helpers.py select-matrix \
+              --formula-dir Formula \
+              --changed-paths-file "$changed_file" \
+              --ci-changed "$ci_changed" \
+              --github-output "$GITHUB_OUTPUT"
+          else
+            python3 .github/scripts/ci_workflow_helpers.py select-matrix \
+              --formula-dir Formula \
+              --ci-changed true \
+              --github-output "$GITHUB_OUTPUT"
           fi
-          python3 - <<'PY'
-          import json, os, pathlib, re, subprocess
-
-          event = os.environ["EVENT_NAME"]
-          base_sha = os.environ.get("BASE_SHA", "")
-          available = sorted(p.stem for p in pathlib.Path("Formula").glob("*.rb"))
-          formula_changed = False
-          test_all = True
-          formulae: list[str] = []
-
-          if event == "pull_request" and base_sha:
-              diff_formula = subprocess.check_output(
-                  ["git", "diff", "--name-only", base_sha, "HEAD", "--", "Formula/*.rb"],
-                  text=True,
-              ).splitlines()
-              changed = [pathlib.Path(p).stem for p in diff_formula if pathlib.Path(p).is_file()]
-              formula_changed = bool(diff_formula)
-              ci_changed = subprocess.run(
-                  ["git", "diff", "--quiet", base_sha, "HEAD", "--", ".github/workflows/ci.yml"],
-                  check=False,
-              ).returncode != 0
-              if not ci_changed:
-                  test_all = False
-                  formulae = list(changed)
-                  for name in list(formulae):
-                      for rb in pathlib.Path("Formula").glob("*.rb"):
-                          dep_text = rb.read_text(encoding="utf-8")
-                          if re.search(rf'depends_on\s+"{re.escape(name)}"', dep_text) and rb.stem not in formulae:
-                              formulae.append(rb.stem)
-
-          if test_all:
-              formulae = list(available)
-
-          items = [
-              {"os": os_name, "formula": name}
-              for os_name in ("ubuntu-latest", "macos-latest")
-              for name in sorted(dict.fromkeys(formulae))
-          ]
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write("matrix=" + json.dumps({"include": items}) + "\n")
-              fh.write(f"has_work={'true' if items else 'false'}\n")
-              fh.write(f"formula_changed={'true' if formula_changed else 'false'}\n")
-          PY
 
       - name: Test README CI table generator
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
-          FORMULA_CHANGED: ${{ steps.select.outputs.formula_changed }}
         run: |
           set -euo pipefail
           python3 -m unittest discover -s .github/scripts -t .github/scripts -v
-          python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir Formula
-          if [ "$EVENT_NAME" = "pull_request" ] && [ "$FORMULA_CHANGED" = "false" ]; then
-            tmpdir="$(mktemp -d)"
-            trap 'rm -rf "$tmpdir"' EXIT
+          tmpdir="$(mktemp -d)"
+          trap 'rm -rf "$tmpdir"' EXIT
+          if [ "$EVENT_NAME" = "pull_request" ]; then
             gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10" > "${tmpdir}/runs.json"
             main_run_id="$(python3 - "${tmpdir}/runs.json" "$REPO" <<'PY'
           import json, sys
@@ -123,7 +95,11 @@ jobs:
           )"
             if [ -n "${main_run_id}" ]; then
               gh api "repos/${REPO}/actions/runs/${main_run_id}" > "${tmpdir}/run.json"
+              run_head_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["head_sha"])' "${tmpdir}/run.json")"
               attempt="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["run_attempt"])' "${tmpdir}/run.json")"
+              git cat-file -e "${run_head_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$run_head_sha" || git fetch --no-tags --unshallow origin
+              mkdir -p "${tmpdir}/run-tree"
+              git archive "$run_head_sha" Formula | tar -x -C "${tmpdir}/run-tree"
               gh api --paginate --slurp "repos/${REPO}/actions/runs/${main_run_id}/attempts/${attempt}/jobs?per_page=100" \
                 | python3 -c 'import json,sys; pages=json.load(sys.stdin); print(json.dumps({"jobs":[j for p in pages for j in p.get("jobs",[])]}))' \
                 > "${tmpdir}/jobs.json"
@@ -139,6 +115,11 @@ jobs:
                 fi
               done
               python3 .github/scripts/render_ci_table.py \
+                --check-readme \
+                --strict-inventory \
+                --readme README.md \
+                --formula-dir "${tmpdir}/run-tree/Formula"
+              python3 .github/scripts/render_ci_table.py \
                 --check \
                 --run-json "${tmpdir}/run.json" \
                 --jobs-json "${tmpdir}/jobs.json" \
@@ -147,8 +128,18 @@ jobs:
                 --branch main \
                 --strict-inventory \
                 --readme README.md \
-                --formula-dir Formula
+                --formula-dir "${tmpdir}/run-tree/Formula"
+            else
+              python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir Formula
             fi
+          else
+            cited_run_id="$(python3 -c 'import pathlib, sys; sys.path.insert(0, ".github/scripts"); import render_ci_table as r; print(r.extract_cited_run_id(pathlib.Path("README.md").read_text(encoding="utf-8")))')"
+            gh api "repos/${REPO}/actions/runs/${cited_run_id}" > "${tmpdir}/cited-run.json"
+            cited_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["head_sha"])' "${tmpdir}/cited-run.json")"
+            git cat-file -e "${cited_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$cited_sha" || git fetch --no-tags --unshallow origin
+            mkdir -p "${tmpdir}/cited-tree"
+            git archive "$cited_sha" Formula | tar -x -C "${tmpdir}/cited-tree"
+            python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
           fi
 
   test-formulae-formula:
@@ -259,27 +250,20 @@ jobs:
           FORMULA: ${{ matrix.formula }}
         run: |
           # Record install receipt
-          python3 - <<'PY'
-          import json, os, pathlib, subprocess, sys
-          formula = os.environ["FORMULA"]
-          cellar = pathlib.Path(
-              os.environ.get("HOMEBREW_CELLAR")
-              or subprocess.check_output(["brew", "--cellar"], text=True).strip()
-          ).resolve()
-          matches = sorted((cellar / formula).glob("*/INSTALL_RECEIPT.json"))
-          if len(matches) != 1 or matches[0].is_symlink() or not matches[0].resolve().is_relative_to(cellar):
-              sys.exit(f"Expected 1 non-symlink INSTALL_RECEIPT.json under {cellar} for {formula}, found {len(matches)}")
-          data = json.loads(matches[0].read_text(encoding="utf-8"))
-          poured = data.get("poured_from_bottle")
-          if not isinstance(poured, bool):
-              sys.exit(f"Invalid poured_from_bottle in {matches[0]}: {poured!r}")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"poured={'true' if poured else 'false'}\n")
-          PY
+          cellar="${HOMEBREW_CELLAR:-$(brew --cellar)}"
+          python3 .github/scripts/ci_workflow_helpers.py verify-receipt \
+            --cellar "$cellar" \
+            --formula "$FORMULA" \
+            --formula-file "Formula/${FORMULA}.rb" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Note poured from bottle
         if: ${{ steps.receipt.outputs.poured == 'true' }}
         run: echo "Bottle poured according to Homebrew INSTALL_RECEIPT.json"
+
+      - name: Note built from source
+        if: ${{ steps.receipt.outputs.poured == 'false' }}
+        run: echo "Formula built from source according to Homebrew INSTALL_RECEIPT.json"
 
       - name: Test formula
         env:
