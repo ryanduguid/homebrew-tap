@@ -253,38 +253,40 @@ class ReadmeAndCliTests(unittest.TestCase):
                     1,
                 )
 
-    def test_cli_live_mode_and_main_guard(self) -> None:
-        """CLI live --run-id mode binds formulas to run commit rather than local Formula."""
-        import base64
-
+    @staticmethod
+    def _live_routes(head_sha: str, blob_sha: str, alpha_b64: str) -> dict[tuple[str, str], list[FakeHttpsResponse]]:
+        """Build GitHub REST API responses for live --run-id test."""
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
-        head_sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
-        blob_sha = "1" * 40
-        alpha_b64 = base64.b64encode(
-            b'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-2.0.0.tar.gz"\nend\n'
-        ).decode("ascii")
-        jobs_body = json.dumps({"jobs": [make_job(10, "ubuntu-latest")]}).encode()
+        root_sha, formula_sha = "4" * 40, "5" * 40
+        jobs_body = json.dumps({"total_count": 1, "jobs": [make_job(10, "ubuntu-latest")]}).encode()
+        commit_body = json.dumps({"tree": {"sha": root_sha}}).encode()
+        root_body = json.dumps(
+            {"truncated": False, "tree": [{"type": "tree", "path": "Formula", "sha": formula_sha}]}
+        ).encode()
         tree_body = json.dumps(
             {"truncated": False, "tree": [{"type": "blob", "path": "alpha-cli.rb", "sha": blob_sha}]}
         ).encode()
-        routes = {
-            ("api.github.com", run_path): [
-                FakeHttpsResponse(200, json.dumps(make_run_payload()).encode())
-            ],
-            ("api.github.com", f"{run_path}/attempts/1/jobs?per_page=100"): [
-                FakeHttpsResponse(200, jobs_body)
-            ],
-            ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [
-                FakeHttpsResponse(404, b"missing")
-            ],
-            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{head_sha}:Formula"): [
-                FakeHttpsResponse(200, tree_body)
-            ],
+        return {
+            ("api.github.com", run_path): [FakeHttpsResponse(200, json.dumps(make_run_payload()).encode())],
+            ("api.github.com", f"{run_path}/attempts/1/jobs?per_page=100"): [FakeHttpsResponse(200, jobs_body)],
+            ("api.github.com", "/repos/ryanduguid/homebrew-tap/actions/jobs/10/logs"): [FakeHttpsResponse(404, b"missing")],
+            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/commits/{head_sha}"): [FakeHttpsResponse(200, commit_body)],
+            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{root_sha}"): [FakeHttpsResponse(200, root_body)],
+            ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{formula_sha}"): [FakeHttpsResponse(200, tree_body)],
             ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/blobs/{blob_sha}"): [
                 FakeHttpsResponse(200, json.dumps({"encoding": "base64", "content": alpha_b64}).encode())
             ],
         }
-        factory = FakeHttpsConnectionFactory(routes)
+
+    def test_cli_live_mode_and_main_guard(self) -> None:
+        """CLI live --run-id mode binds formulas to run commit rather than local Formula."""
+        import base64
+
+        head_sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+        alpha_b64 = base64.b64encode(
+            b'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-2.0.0.tar.gz"\nend\n'
+        ).decode("ascii")
+        factory = FakeHttpsConnectionFactory(self._live_routes(head_sha, "1" * 40, alpha_b64))
         out = io.StringIO()
         with tempfile.TemporaryDirectory() as tmp:
             fdir = _write_offline_fixture(pathlib.Path(tmp))[0]

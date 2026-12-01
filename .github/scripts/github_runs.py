@@ -304,10 +304,10 @@ def _next_jobs_page_url(link_header: str | None, base_url: str) -> str | None:
     return next_url
 
 
-def _update_expected_total(payload: dict[str, object], expected_total: int | None) -> int | None:
-    """Validate optional jobs total_count consistency across paginated pages."""
+def _update_expected_total(payload: dict[str, object], expected_total: int | None) -> int:
+    """Validate required jobs total_count presence and cross-page consistency."""
     if "total_count" not in payload:
-        return expected_total
+        raise RuntimeError("Jobs payload missing total_count")
     page_total = _require_pos_int(payload.get("total_count"), "jobs total_count", allow_zero=True)
     if expected_total is not None and page_total != expected_total:
         raise RuntimeError(f"Inconsistent jobs total_count: {page_total} != {expected_total}")
@@ -336,7 +336,7 @@ def _fetch_all_jobs(repo: str, run: RunInfo, token: str | None) -> dict[JobKey, 
         all_jobs.extend(page_jobs)
         next_url = _next_jobs_page_url(headers.get("link"), base_url)
         if next_url is None:
-            if expected_total is not None and len(all_jobs) != expected_total:
+            if len(all_jobs) != expected_total:
                 raise RuntimeError(f"Incomplete jobs response: {len(all_jobs)} != {expected_total}")
             return parse_jobs({"jobs": all_jobs}, run)
     raise RuntimeError(f"Exceeded {_MAX_JOB_PAGES} job pages for run {run.run_id}")
@@ -372,9 +372,36 @@ def _extract_formula_entries(tree_payload: dict[str, object], head_sha: str) -> 
     return sorted(entries, key=lambda item: item[0])
 
 
+def _resolve_formula_tree_sha(repo: str, head_sha: str, token: str | None) -> str:
+    """Resolve commit head_sha to its root tree SHA and return the Formula subtree SHA."""
+    commit = _fetch_json(f"https://{API_HOST}/repos/{repo}/git/commits/{head_sha}", token)
+    tree_obj = commit.get("tree")
+    root_sha = str(tree_obj.get("sha") or "") if isinstance(tree_obj, dict) else ""
+    if not _COMMIT_SHA_RE.fullmatch(root_sha):
+        raise ValueError(f"Invalid commit tree sha at {head_sha}: {root_sha!r}")
+    root_tree = _fetch_json(f"https://{API_HOST}/repos/{repo}/git/trees/{root_sha}", token)
+    if root_tree.get("truncated"):
+        raise RuntimeError(f"Root tree truncated at {head_sha}")
+    raw_entries = root_tree.get("tree")
+    if not isinstance(raw_entries, list):
+        raise TypeError("Root tree payload missing tree list")
+    for entry in raw_entries:
+        if (
+            isinstance(entry, dict)
+            and entry.get("path") == "Formula"
+            and entry.get("type") == "tree"
+        ):
+            formula_sha = str(entry.get("sha") or "")
+            if not _COMMIT_SHA_RE.fullmatch(formula_sha):
+                raise ValueError(f"Invalid Formula tree sha at {head_sha}: {formula_sha!r}")
+            return formula_sha
+    raise ValueError(f"Formula tree not found at {head_sha}")
+
+
 def _fetch_run_formulas(repo: str, head_sha: str, token: str | None) -> list[FormulaSpec]:
     """Load all Formula/*.rb definitions directly from head_sha via Git Data API."""
-    tree_url = f"https://{API_HOST}/repos/{repo}/git/trees/{head_sha}:Formula"
+    formula_sha = _resolve_formula_tree_sha(repo, head_sha, token)
+    tree_url = f"https://{API_HOST}/repos/{repo}/git/trees/{formula_sha}"
     entries = _extract_formula_entries(_fetch_json(tree_url, token), head_sha)
     formulas: list[FormulaSpec] = []
     for stem, blob_sha in entries:

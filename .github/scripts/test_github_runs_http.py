@@ -19,6 +19,8 @@ from test_github_runs import (
 _SHA_ALPHA = "1" * 40
 _SHA_OZZIT = "2" * 40
 _SHA_SUB = "3" * 40
+_SHA_ROOT = "4" * 40
+_SHA_FORMULA = "5" * 40
 _ALPHA_B64 = base64.b64encode(
     b'class AlphaCli < Formula\n  url "https://example.com/alpha-cli-1.0.0.tar.gz"\nend\n'
 ).decode("ascii")
@@ -32,8 +34,19 @@ _OZZIT_B64 = base64.b64encode(
 
 
 def _formula_routes(repo: str) -> dict[tuple[str, str], list[FakeHttpsResponse]]:
-    """Build mocked Git Tree and Blob responses for commit-bound formula loading."""
+    """Build mocked Git Commit, Tree and Blob responses for commit-bound formula loading."""
     head_sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+    commit_body = json.dumps({"tree": {"sha": _SHA_ROOT}}).encode()
+    root_tree_body = json.dumps(
+        {
+            "truncated": False,
+            "tree": [
+                {"type": "blob", "path": "README.md", "sha": _SHA_SUB},
+                {"type": "blob", "path": "Formula", "sha": _SHA_SUB},
+                {"type": "tree", "path": "Formula", "sha": _SHA_FORMULA},
+            ],
+        }
+    ).encode()
     tree_body = json.dumps(
         {
             "truncated": False,
@@ -48,7 +61,15 @@ def _formula_routes(repo: str) -> dict[tuple[str, str], list[FakeHttpsResponse]]
     alpha_blob = json.dumps({"encoding": "base64", "content": _ALPHA_B64}).encode()
     ozzit_blob = json.dumps({"encoding": "base64", "content": _OZZIT_B64}).encode()
     return {
-        ("api.github.com", f"/repos/{repo}/git/trees/{head_sha}:Formula"): [
+        ("api.github.com", f"/repos/{repo}/git/commits/{head_sha}"): [
+            FakeHttpsResponse(200, commit_body),
+            FakeHttpsResponse(200, commit_body),
+        ],
+        ("api.github.com", f"/repos/{repo}/git/trees/{_SHA_ROOT}"): [
+            FakeHttpsResponse(200, root_tree_body),
+            FakeHttpsResponse(200, root_tree_body),
+        ],
+        ("api.github.com", f"/repos/{repo}/git/trees/{_SHA_FORMULA}"): [
             FakeHttpsResponse(200, tree_body),
             FakeHttpsResponse(200, tree_body),
         ],
@@ -77,15 +98,13 @@ def _success_routes(
     wrong_repo = make_run_payload(
         id=98, event="push", head_repository={"full_name": "other/tap"}
     )
-    jobs_payload = {"jobs": [make_job(10, "ubuntu-latest"), make_job(11, "macos-latest")]}
+    jobs_payload = {"total_count": 2, "jobs": [make_job(10, "ubuntu-latest"), make_job(11, "macos-latest")]}
     runs_path = (
         f"/repos/{repo}/actions/workflows/ci.yml/runs"
         "?branch=main&status=completed&per_page=10"
     )
     jobs_path = f"/repos/{repo}/actions/runs/46616423566/attempts/1/jobs?per_page=100"
-    runs_body = json.dumps(
-        {"workflow_runs": ["bad", fork_pr, wrong_repo, run_payload]}
-    ).encode()
+    runs_body = json.dumps({"workflow_runs": ["bad", fork_pr, wrong_repo, run_payload]}).encode()
     return {
         ("api.github.com", runs_path): [FakeHttpsResponse(200, runs_body)],
         ("api.github.com", jobs_path): [
@@ -197,7 +216,7 @@ class LiveFetchSecurityTests(unittest.TestCase):
     def test_blocked_redirect_targets_and_loops(self) -> None:
         """Auth errors, unsafe redirects, missing Location and loops fail closed."""
         run_bytes = json.dumps(make_run_payload()).encode()
-        jobs_bytes = json.dumps({"jobs": [make_job(10, "ubuntu-latest")]}).encode()
+        jobs_bytes = json.dumps({"total_count": 1, "jobs": [make_job(10, "ubuntu-latest")]}).encode()
         run_path = "/repos/ryanduguid/homebrew-tap/actions/runs/46616423566"
         bad_locations = [
             "http://insecure.example/x", "https://user@example.com/x",
@@ -310,7 +329,9 @@ class LiveFetchSecurityTests(unittest.TestCase):
             ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": '<https://evil.invalid/j?p=2>; rel="next"'})]}, RuntimeError),
             ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})], ("api.github.com", p2_url): [FakeHttpsResponse(200, json.dumps({"total_count": 3, "jobs": []}).encode())]}, RuntimeError),
             ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"total_count": 5, "jobs": [make_job(10, "ubuntu-latest")]}).encode())]}, RuntimeError),
-            ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"jobs": "bad"}).encode())]}, TypeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"jobs": [make_job(10, "ubuntu-latest")]}).encode())]}, RuntimeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})], ("api.github.com", p2_url): [FakeHttpsResponse(200, json.dumps({"jobs": [make_job(11, "macos-latest")]}).encode())]}, RuntimeError),
+            ({("api.github.com", p1_url): [FakeHttpsResponse(200, json.dumps({"total_count": 0, "jobs": "bad"}).encode())]}, TypeError),
             ({("api.github.com", p1_url): [FakeHttpsResponse(200, p1_body, headers={"Link": p1_link})], ("api.github.com", p2_url): [FakeHttpsResponse(200, p2_body, headers={"Link": f'<https://api.github.com{p1_url}>; rel="next"'})]}, RuntimeError),
         ]
         for routes, exc_cls in error_cases:
@@ -320,23 +341,49 @@ class LiveFetchSecurityTests(unittest.TestCase):
 
         p3_url = f"{base}?per_page=100&page=3"
         cap_factory = FakeHttpsConnectionFactory({
-            ("api.github.com", p1_url): [FakeHttpsResponse(200, b'{"jobs": []}', headers={"Link": p1_link})],
-            ("api.github.com", p2_url): [FakeHttpsResponse(200, b'{"jobs": []}', headers={"Link": f'<https://api.github.com{p3_url}>; rel="next"'})],
+            ("api.github.com", p1_url): [FakeHttpsResponse(200, b'{"total_count": 0, "jobs": []}', headers={"Link": p1_link})],
+            ("api.github.com", p2_url): [FakeHttpsResponse(200, b'{"total_count": 0, "jobs": []}', headers={"Link": f'<https://api.github.com{p3_url}>; rel="next"'})],
         })
         with mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=cap_factory), mock.patch.object(gr, "_MAX_JOB_PAGES", 2), self.assertRaisesRegex(RuntimeError, "Exceeded"):
             gr._fetch_all_jobs("ryanduguid/homebrew-tap", run, None)
 
+    def test_fetch_run_formulas_rejects_bad_commit_and_root_tree(self) -> None:
+        """Commit-to-root-to-Formula resolution rejects invalid SHAs, missing dir and truncation."""
+        sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
+        commit_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/commits/{sha}")
+        root_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{_SHA_ROOT}")
+        ok_commit = FakeHttpsResponse(200, json.dumps({"tree": {"sha": _SHA_ROOT}}).encode())
+        cases: list[tuple[dict[tuple[str, str], list[FakeHttpsResponse]], type[Exception]]] = [
+            ({commit_url: [FakeHttpsResponse(200, json.dumps({}).encode())]}, ValueError),
+            ({commit_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, ValueError),
+            ({commit_url: [FakeHttpsResponse(200, json.dumps({"tree": {"sha": "bad"}}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": ["bad", {"type": "blob", "path": "Formula", "sha": _SHA_FORMULA}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "Formula", "sha": "bad"}]}).encode())]}, ValueError),
+        ]
+        for routes, exc_cls in cases:
+            factory = FakeHttpsConnectionFactory(routes)
+            with self.subTest(exc_cls=exc_cls), mock.patch("https_safe.socket.getaddrinfo", return_value=[(2, 1, 6, "", ("93.184.216.34", 443))]), mock.patch("https_safe.PinnedHTTPSConnection", side_effect=factory), self.assertRaises(exc_cls):
+                gr._fetch_run_formulas("ryanduguid/homebrew-tap", sha, None)
+
     def test_fetch_run_formulas_rejects_truncation_and_bad_blobs(self) -> None:
         """Commit-bound formula loading rejects truncated trees, empty sets and bad blobs."""
         sha = "da2d4a6d02b04b73bf559773b6724df338627c0b"
-        tree_url = f"/repos/ryanduguid/homebrew-tap/git/trees/{sha}:Formula"
-        blob_url = f"/repos/ryanduguid/homebrew-tap/git/blobs/{_SHA_ALPHA}"
+        commit_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/commits/{sha}")
+        root_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{_SHA_ROOT}")
+        tree_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/trees/{_SHA_FORMULA}")
+        blob_url = ("api.github.com", f"/repos/ryanduguid/homebrew-tap/git/blobs/{_SHA_ALPHA}")
+        ok_commit = FakeHttpsResponse(200, json.dumps({"tree": {"sha": _SHA_ROOT}}).encode())
+        ok_root = FakeHttpsResponse(
+            200, json.dumps({"truncated": False, "tree": [{"type": "tree", "path": "Formula", "sha": _SHA_FORMULA}]}).encode()
+        )
         cases: list[tuple[dict[tuple[str, str], list[FakeHttpsResponse]], type[Exception]]] = [
-            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
-            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
-            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": "bad"}]}).encode())]}, ValueError),
-            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "sub", "sha": _SHA_SUB}]}).encode())]}, ValueError),
-            ({("api.github.com", tree_url): [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": _SHA_ALPHA}]}).encode())], ("api.github.com", blob_url): [FakeHttpsResponse(200, json.dumps({"encoding": "utf-8", "content": "x"}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": "bad"}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "sub", "sha": _SHA_SUB}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": _SHA_ALPHA}]}).encode())], blob_url: [FakeHttpsResponse(200, json.dumps({"encoding": "utf-8", "content": "x"}).encode())]}, ValueError),
         ]
         for routes, exc_cls in cases:
             factory = FakeHttpsConnectionFactory(routes)
