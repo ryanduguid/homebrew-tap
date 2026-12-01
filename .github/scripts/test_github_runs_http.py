@@ -357,10 +357,13 @@ class LiveFetchSecurityTests(unittest.TestCase):
             ({commit_url: [FakeHttpsResponse(200, json.dumps({}).encode())]}, ValueError),
             ({commit_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, ValueError),
             ({commit_url: [FakeHttpsResponse(200, json.dumps({"tree": {"sha": "bad"}}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": None, "tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": 0, "tree": []}).encode())]}, RuntimeError),
             ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
-            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
-            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": ["bad", {"type": "blob", "path": "Formula", "sha": _SHA_FORMULA}]}).encode())]}, ValueError),
-            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "Formula", "sha": "bad"}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": "bad"}).encode())]}, TypeError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": ["bad", {"type": "blob", "path": "Formula", "sha": _SHA_FORMULA}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": [{"type": "tree", "path": "Formula", "sha": "bad"}]}).encode())]}, ValueError),
         ]
         for routes, exc_cls in cases:
             factory = FakeHttpsConnectionFactory(routes)
@@ -379,11 +382,14 @@ class LiveFetchSecurityTests(unittest.TestCase):
             200, json.dumps({"truncated": False, "tree": [{"type": "tree", "path": "Formula", "sha": _SHA_FORMULA}]}).encode()
         )
         cases: list[tuple[dict[tuple[str, str], list[FakeHttpsResponse]], type[Exception]]] = [
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": None, "tree": []}).encode())]}, RuntimeError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": 0, "tree": []}).encode())]}, RuntimeError),
             ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": True, "tree": []}).encode())]}, RuntimeError),
-            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": "bad"}).encode())]}, TypeError),
-            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": "bad"}]}).encode())]}, ValueError),
-            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "tree", "path": "sub", "sha": _SHA_SUB}]}).encode())]}, ValueError),
-            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"tree": [{"type": "blob", "path": "a.rb", "sha": _SHA_ALPHA}]}).encode())], blob_url: [FakeHttpsResponse(200, json.dumps({"encoding": "utf-8", "content": "x"}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": "bad"}).encode())]}, TypeError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": [{"type": "blob", "path": "a.rb", "sha": "bad"}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": [{"type": "tree", "path": "sub", "sha": _SHA_SUB}]}).encode())]}, ValueError),
+            ({commit_url: [ok_commit], root_url: [ok_root], tree_url: [FakeHttpsResponse(200, json.dumps({"truncated": False, "tree": [{"type": "blob", "path": "a.rb", "sha": _SHA_ALPHA}]}).encode())], blob_url: [FakeHttpsResponse(200, json.dumps({"encoding": "utf-8", "content": "x"}).encode())]}, ValueError),
         ]
         for routes, exc_cls in cases:
             factory = FakeHttpsConnectionFactory(routes)

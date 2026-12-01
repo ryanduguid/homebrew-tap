@@ -357,8 +357,8 @@ def _parse_formula_tree_entry(entry: object) -> tuple[str, str] | None:
 
 def _extract_formula_entries(tree_payload: dict[str, object], head_sha: str) -> list[tuple[str, str]]:
     """Extract sorted (formula_stem, blob_sha) pairs from a Git tree payload."""
-    if tree_payload.get("truncated"):
-        raise RuntimeError(f"Formula tree truncated at {head_sha}")
+    if tree_payload.get("truncated") is not False:
+        raise RuntimeError(f"Formula tree truncated or unverified at {head_sha}")
     raw_entries = tree_payload.get("tree")
     if not isinstance(raw_entries, list):
         raise TypeError("Formula tree payload missing tree list")
@@ -380,8 +380,8 @@ def _resolve_formula_tree_sha(repo: str, head_sha: str, token: str | None) -> st
     if not _COMMIT_SHA_RE.fullmatch(root_sha):
         raise ValueError(f"Invalid commit tree sha at {head_sha}: {root_sha!r}")
     root_tree = _fetch_json(f"https://{API_HOST}/repos/{repo}/git/trees/{root_sha}", token)
-    if root_tree.get("truncated"):
-        raise RuntimeError(f"Root tree truncated at {head_sha}")
+    if root_tree.get("truncated") is not False:
+        raise RuntimeError(f"Root tree truncated or unverified at {head_sha}")
     raw_entries = root_tree.get("tree")
     if not isinstance(raw_entries, list):
         raise TypeError("Root tree payload missing tree list")
