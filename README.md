@@ -11,7 +11,7 @@
 
 [![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml)
 
-[Install](#install) · [Available formulae](#available-formulae) · [Maintenance](#maintenance) · [Licence](#licence)
+[Install](#install) · [Available formulae](#available-formulae) · [Tested in CI](#tested-in-ci) · [Maintenance](#maintenance) · [Licence](#licence)
 
 </div>
 
@@ -56,16 +56,28 @@ brew install --build-from-source ryanduguid/tap/<formula>   # or from its bottle
 brew test ryanduguid/tap/<formula>
 ```
 
-| Formula | Version | Tested in CI |
-| --- | --- | --- |
-| `ozzit` | 3.8.0 | Yes: `ozzit verify_workbook` on the installed workbook |
-| `australian-tax-calculators` | 1.4.0 | Yes: `--version`, and `gst` on a $1,100 GST-inclusive amount gives $100 GST |
-| `aus-accounting-mcp` | 0.13.0 | Yes: MCP `initialize` reports the version, and a GST tool call gives $100 GST |
-| `solomons-sword` | 1.0.0 | Yes: `--version`, and `partnership-net-income` splits $1,000 between 2 equal partners |
-| `the-exchequer-tally` | 1.0.0 | Yes: `--version`, and `corporate-tax` gives a base rate entity 25% |
-| `review-ready-gate` | 1.1.0 | Yes: `--version`, and `gate` refuses an empty BAS pack as not ready |
-| `monthly-close-control-plane` | 1.2.0 | Yes: `--version`, and `demo` writes and reviews its fabricated close pack |
-| `release-policy` | 0.5.0 | Yes: `--version`, and `init` writes a release workflow pinned to a commit |
+### Tested in CI
+
+<!-- tested-in-ci:start -->
+Last verified against [`Test Homebrew formulae` run #37 (`46616423566`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/46616423566) on `2026-12-01T09:26:14Z` (`main` at `da2d4a6`, event `schedule`, result `success`).
+
+| Formula | Version | Audit | Test | Bottle |
+| --- | --- | --- | --- | --- |
+| `aus-accounting-mcp` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 1.4.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `monthly-close-control-plane` | 1.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `ozzit` | 3.8.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `x86_64_linux` (poured in CI) |
+| `release-policy` | 0.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `review-ready-gate` | 1.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+<!-- tested-in-ci:end -->
+
+Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
+
+```sh
+python3 .github/scripts/render_ci_table.py --repo ryanduguid/homebrew-tap --write
+```
 
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins (1.4.0 for 0.13.0), so bump the 2 together; CI retests a formula's dependents when it changes.

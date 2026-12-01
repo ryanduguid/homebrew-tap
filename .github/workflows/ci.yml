@@ -30,6 +30,11 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Test README CI table generator
+        run: |
+          python3 -m unittest discover -s .github/scripts -v
+          python3 .github/scripts/render_ci_table.py --check-readme --readme README.md --formula-dir Formula
+
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
         run: |
