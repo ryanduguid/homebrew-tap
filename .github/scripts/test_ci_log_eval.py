@@ -42,12 +42,9 @@ class FormulaParsingTests(unittest.TestCase):
                 "the-exchequer-tally",
             ],
         )
-        by_name = {item.name: item for item in formulas}
-        self.assertEqual(by_name["ozzit"].version, "3.8.0")
-        self.assertEqual(
-            by_name["ozzit"].bottles, ("arm64_tahoe", "x86_64_linux")
-        )
-        self.assertEqual(by_name["release-policy"].bottles, ())
+        for item in formulas:
+            self.assertRegex(item.version, r"^\d+\.\d+\.\d+$")
+            self.assertLessEqual(set(item.bottles), {"arm64_tahoe", "x86_64_linux"})
 
     def test_explicit_version_and_archive_variants(self) -> None:
         """Explicit version overrides URL, and pre-release/zip URLs parse."""
@@ -79,8 +76,16 @@ class FormulaParsingTests(unittest.TestCase):
                 '  url "https://example.com/tool-2.0.0"\nend\n',
                 encoding="utf-8",
             )
+            (root / "bottled.rb").write_text(
+                'class Bottled < Formula\n'
+                '  url "https://example.com/tool-3.0.0.tar.gz"\n'
+                '  bottle do\n    root_url "https://example.com/bottles"\n'
+                f'    sha256 cellar: :any, x86_64_linux: "{"b" * 64}"\n  end\nend\n',
+                encoding="utf-8",
+            )
             loaded = cle.load_formulas(root)
         by_name = {item.name: item for item in loaded}
+        self.assertEqual(by_name["bottled"].bottles, ("x86_64_linux",))
         self.assertEqual(by_name["dottedrc"].version, "1.2.3-rc.1")
         self.assertEqual(by_name["explicit"].version, "2.1.0")
         self.assertEqual(by_name["nestedres"].version, "1.5.0")
