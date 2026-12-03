@@ -44,7 +44,7 @@ class FormulaParsingTests(unittest.TestCase):
         )
         for item in formulas:
             self.assertRegex(item.version, r"^\d+\.\d+\.\d+$")
-            self.assertLessEqual(set(item.bottles), {"arm64_tahoe", "x86_64_linux"})
+            self.assertLessEqual(set(item.bottles), {"arm64_linux", "arm64_tahoe", "x86_64_linux"})
 
     def test_explicit_version_and_archive_variants(self) -> None:
         """Explicit version overrides URL, and pre-release/zip URLs parse."""
