@@ -36,7 +36,7 @@ brew install ryanduguid/tap/ozzit
 | Formula | Executable | Description | Source |
 | --- | --- | --- | --- |
 | `ozzit` | `ozzit` | Native Microsoft Excel LAMBDA functions for Australian financial modelling (`ozzit` CLI plus `ozzit.xlsx`, `oz.txt` and `functions.csv` under `$(brew --prefix)/share/ozzit`) | [ryanduguid/Ozzit](https://github.com/ryanduguid/Ozzit) |
-| `australian-tax-calculators` | `australian-tax-calculators` | Deterministic Rust CLI covering 148 bounded Australian tax and superannuation calculation worksheets | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/australian-tax-calculators) |
+| `australian-tax-calculators` | `australian-tax-calculators` | Deterministic Rust CLI covering 179 bounded Australian tax and superannuation calculation worksheets | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/australian-tax-calculators) |
 | `aus-accounting-mcp` | `aus-accounting-mcp` | Local MCP server over stdio for Australian accounting reviews, tax and super worksheets and cited retrieval from a configured Markdown folder; the worksheets run its own copy of the `australian-tax-calculators` executable, taken at install time | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/apps/aus-accounting-mcp) |
 | `solomons-sword` | `solomons-sword` | Division 6 trust allocation, s 100A risk zoning and s 99B review CLI | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/solomons-sword) |
 | `the-exchequer-tally` | `the-exchequer-tally` | Corporate tax, franking ledger and Division 203 benchmark review CLI | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/the-exchequer-tally) |
@@ -59,14 +59,14 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #52 (`46754944967`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/46754944967) on `2026-12-01T21:59:40Z` (`main` at `c02f1be`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #55 (`46787098772`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/46787098772) on `2026-12-02T01:25:35Z` (`main` at `339fd2c`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aus-accounting-mcp` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 1.4.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `ozzit` | 3.8.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `x86_64_linux` (unverified in legacy log) |
+| `ozzit` | 3.8.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
