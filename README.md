@@ -59,7 +59,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #65 (`47096346827`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47096346827) on `2026-12-03T11:28:58Z` (`main` at `926f9c2`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #68 (`47116578555`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47116578555) on `2026-12-03T13:31:22Z` (`main` at `b0d4a04`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
