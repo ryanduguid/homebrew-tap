@@ -1,0 +1,32 @@
+# homebrew-tap - Homebrew formulae for Ryan Duguid's tools
+
+> A Homebrew tap with formulae and prebuilt bottles for command line tools published by Ryan Duguid, including Australian tax calculators, an accounting MCP server, Ozzit's Excel LAMBDA functions and accounting review and release controls.
+
+- Repository: https://github.com/ryanduguid/homebrew-tap
+- Install: `brew tap ryanduguid/tap`, then `brew install ryanduguid/tap/<formula>`.
+
+## Formulae
+
+- `ozzit`: native Microsoft Excel LAMBDA functions for Australian financial modelling, with the `ozzit` CLI.
+- `australian-tax-calculators`: deterministic Rust CLI for bounded Australian tax and superannuation calculation worksheets.
+- `aus-accounting-mcp`: local MCP server over stdio for Australian accounting reviews, tax and super worksheets and cited retrieval from a configured Markdown folder.
+- `solomons-sword`: Division 6 trust allocation, s 100A risk zoning and s 99B review CLI.
+- `the-exchequer-tally`: corporate tax, franking ledger and Division 203 benchmark review CLI.
+- `review-ready-gate`: offline workpaper completeness and tie-out controls CLI (executable `review-ready`).
+- `monthly-close-control-plane`: offline monthly close controls and review evidence CLI (executable `close-control`).
+- `release-policy`: release and review policy validation and workflow initialisation CLI.
+
+The tap does not hold the tools' source. Each formula installs an upstream release and carries that release's licence.
+
+## Docs
+
+- [README](https://github.com/ryanduguid/homebrew-tap/blob/main/README.md): install, the formula table with each tool's source repository and the Tested in CI table of versions, audits, tests and bottles from the latest workflow run.
+- [Changelog](https://github.com/ryanduguid/homebrew-tap/blob/main/CHANGELOG.md): formula and bottle changes, newest first.
+
+## Reuse
+
+- [Licence](https://github.com/ryanduguid/homebrew-tap/blob/main/LICENSE): the formula definitions are Apache-2.0.
+
+## Optional
+
+- [Author's site](https://duguid.com.au/): Ryan Duguid's website.
