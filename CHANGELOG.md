@@ -4,6 +4,7 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 
 ## 2026-12-04
 
+- Updated `ozzit` to 3.10.0, which provides 181 functions. The previous bottle digests are cleared until new bottles are published.
 - **Added:** `tax-radar-au` 0.11.0, which installs the `tax-radar-au` and `fadden` executables from the PaulGoodman release source.
 
 ## 2026-12-03
