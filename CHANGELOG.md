@@ -2,6 +2,10 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Each formula version is tagged `<formula>-<version>` on the commit that sets it.
 
+## 2026-12-05
+
+- Updated `ozzit` to 3.11.0, which provides 183 functions. The previous bottle digests are cleared until new bottles are published.
+
 ## 2026-12-04
 
 - Updated `ozzit` to 3.10.0, which provides 181 functions. The previous bottle digests are cleared until new bottles are published.
