@@ -60,14 +60,14 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #79 (`47319883706`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47319883706) on `2026-12-04T10:51:53Z` (`main` at `6ca6971`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #82 (`47326583373`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47326583373) on `2026-12-04T11:35:28Z` (`main` at `f46e17f`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aus-accounting-mcp` | 0.14.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `ozzit` | 3.10.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `ozzit` | 3.10.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.7.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
