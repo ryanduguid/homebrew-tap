@@ -20,7 +20,8 @@ class TaxRadarAu < Formula
     demo = pkgshare/"search-demo"
     output = shell_output("#{bin}/fadden search build #{demo} --out #{testpath}/demo.sqlite")
     assert_match "indexed 1 titles", output
-    checked = shell_output("#{bin}/fadden search cite-check #{testpath}/demo.sqlite #{demo}/draft.md")
+    # The sample draft cites one section the index does not hold, so the check exits 1.
+    checked = shell_output("#{bin}/fadden search cite-check #{testpath}/demo.sqlite #{demo}/draft.md", 1)
     assert_match "2 citations: 1 resolved, 1 not_held", checked
   end
 end

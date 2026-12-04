@@ -27,7 +27,7 @@ class FormulaParsingTests(unittest.TestCase):
     """Tests for parsing Formula/*.rb files."""
 
     def test_loads_real_repository_formulas(self) -> None:
-        """All 8 repository formulas parse cleanly in sorted order."""
+        """All 9 repository formulas parse cleanly in sorted order."""
         formulas = cle.load_formulas(REPO_ROOT / "Formula")
         self.assertEqual(
             [item.name for item in formulas],
@@ -39,6 +39,7 @@ class FormulaParsingTests(unittest.TestCase):
                 "release-policy",
                 "review-ready-gate",
                 "solomons-sword",
+                "tax-radar-au",
                 "the-exchequer-tally",
             ],
         )
