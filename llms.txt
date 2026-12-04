@@ -15,6 +15,7 @@
 - `review-ready-gate`: offline workpaper completeness and tie-out controls CLI (executable `review-ready`).
 - `monthly-close-control-plane`: offline monthly close controls and review evidence CLI (executable `close-control`).
 - `release-policy`: release and review policy validation and workflow initialisation CLI.
+- `tax-radar-au`: Commonwealth tax legislation corpus builder (`fadden`) and provenance-first change-review queue (`tax-radar-au`) CLIs.
 
 The tap does not hold the tools' source. Each formula installs an upstream release and carries that release's licence.
 

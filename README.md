@@ -43,6 +43,7 @@ brew install ryanduguid/tap/ozzit
 | `review-ready-gate` | `review-ready` | Offline workpaper completeness and tie-out controls CLI | [ryanduguid/accounting-review-pipeline](https://github.com/ryanduguid/accounting-review-pipeline/tree/main/packages/review-ready-gate) |
 | `monthly-close-control-plane` | `close-control` | Offline monthly close controls and review evidence CLI | [ryanduguid/accounting-review-pipeline](https://github.com/ryanduguid/accounting-review-pipeline/tree/main/packages/monthly-close-control-plane) |
 | `release-policy` | `release-policy` | Release and review policy validation and workflow initialisation CLI | [ryanduguid/release-policy](https://github.com/ryanduguid/release-policy) |
+| `tax-radar-au` | `tax-radar-au`, `fadden` | Provenance-first Commonwealth tax legislation corpus builder (`fadden`) and change-review queue (`tax-radar-au`), with a fabricated sample Act under `$(brew --prefix)/share/tax-radar-au` | [ryanduguid/PaulGoodman](https://github.com/ryanduguid/PaulGoodman) |
 
 ## Maintenance
 
@@ -59,7 +60,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #68 (`47116578555`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47116578555) on `2026-12-03T13:31:22Z` (`main` at `b0d4a04`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #71 (`47191880322`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47191880322) on `2026-12-03T20:04:02Z` (`main` at `831cdec`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |

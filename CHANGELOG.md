@@ -2,6 +2,10 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Each formula version is tagged `<formula>-<version>` on the commit that sets it.
 
+## 2026-12-04
+
+- **Added:** `tax-radar-au` 0.11.0, which installs the `tax-radar-au` and `fadden` executables from the PaulGoodman release source.
+
 ## 2026-12-03
 
 - Updated `aus-accounting-mcp` to 0.14.0 and its required `australian-tax-calculators` engine to 2.0.0. The engine now provides 179 worksheets.

@@ -120,15 +120,54 @@ class ReadmeAndCliTests(unittest.TestCase):
     def test_live_readme_structure_matches_repository(self) -> None:
         """Current repository README passes structural check.
 
-        Table versions follow the cited main run, so a formula bump lags until
-        the README is re-rendered; CI checks versions against that run's tree.
+        Table versions and rows follow the cited main run, so a formula bump or
+        a newly added formula lags until the README is re-rendered. CI checks
+        the full inventory and versions against that run's tree, not this one.
         """
         errors = rct.check_readme_structure(
             (REPO_ROOT / "README.md").read_text(encoding="utf-8"),
             cle.load_formulas(REPO_ROOT / "Formula"),
-            strict_inventory=True,
         )
         self.assertEqual([e for e in errors if not e.startswith("Version mismatch")], [])
+
+    def test_new_formula_lags_the_table_but_bad_rows_still_fail(self) -> None:
+        """A formula the table has not reached passes only the non-strict check."""
+        formulas = [
+            cle.FormulaSpec(name="alpha-cli", version="1.0.0", bottles=()),
+            cle.FormulaSpec(name="beta-cli", version="2.0.0", bottles=()),
+        ]
+        head = (
+            "Last verified against [`Test Homebrew formulae` run #37 (`46616423566`)]"
+            "(https://github.com/ryanduguid/homebrew-tap/actions/runs/46616423566) "
+            "on `2026-12-01T09:26:14Z` "
+            "(`main` at `da2d4a6`, event `schedule`, result `success`)."
+        )
+
+        def readme(*rows: str) -> str:
+            header = "| Formula | Version | Audit | Test | Bottle |"
+            table = [header, "| --- | --- | --- | --- | --- |", *rows]
+            return "\n".join([rct.START_MARKER, head, "", *table, rct.END_MARKER])
+
+        alpha = "| `alpha-cli` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |"
+        text = readme(alpha)
+        self.assertEqual(rct.check_readme_structure(text, formulas), [])
+        self.assertEqual(
+            rct.check_readme_structure(text, formulas, strict_inventory=True),
+            ["Table formula list does not match Formula directory"],
+        )
+        ghost = "| `ghost-cli` | 1.0.0 | Pass | Pass | Source only |"
+        self.assertEqual(
+            rct.check_readme_structure(readme(alpha, ghost), formulas),
+            ["Table references unknown formulas: ['ghost-cli']"],
+        )
+        self.assertEqual(
+            rct.check_readme_structure(readme(alpha.replace("1.0.0", "9.9.9")), formulas),
+            ["Version mismatch for alpha-cli: table has '9.9.9', formula has '1.0.0'"],
+        )
+        empty = alpha.replace("Pass (Ubuntu, macOS) |", " |", 1)
+        self.assertIn(
+            f"Empty table cell in row: {empty}", rct.check_readme_structure(readme(empty), formulas)
+        )
 
     def test_replace_and_check_readme_errors(self) -> None:
         """Marker errors, incomplete blocks, bad headers and inventory drift fail."""
