@@ -74,10 +74,13 @@
 //! The pull request check takes its run from `latest-run-id`: the first of the
 //! 10 completed `ci.yml` runs the API lists for `main` that passes the full
 //! provenance check (event, workflow, branch, head repository, `html_url` and
-//! head SHA). When the API lists no run (a new repository) it prints nothing
-//! and the workflow checks the table's structure alone. When it lists runs but
-//! none qualifies, for example 10 newer pull request runs from a fork's branch
-//! named `main`, it fails, where the Python fell back to the structure check.
+//! head SHA). When the API reports no run (a new repository: an empty
+//! `workflow_runs` list with `total_count` 0) it prints an empty line and the
+//! workflow checks the table's structure alone. Any other reply without a
+//! qualifying run fails: no `workflow_runs` list, an empty list with another
+//! `total_count`, or listed runs of which none qualifies (for example 10 newer
+//! pull request runs from a fork's branch named `main`), where the Python fell
+//! back to the structure check.
 
 pub mod eval;
 pub mod formula;
@@ -288,17 +291,29 @@ fn api_token() -> Option<String> {
     live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"))
 }
 
-/// Print the latest completed `ci.yml` run on the branch, or an empty line when
-/// there is none; fail when runs are listed but none qualifies.
 #[cfg(feature = "live")]
 fn latest_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
-    let id = live::latest_run_id(
+    print_latest_run_id(
         &https::Client::default(),
         &values["--repo"],
         &values["--branch"],
         api_token().as_deref(),
-    );
-    print(out, &id?)
+        out,
+    )
+}
+
+/// What `latest-run-id` writes to stdout: the latest completed `ci.yml` run's
+/// ID and a newline, or a lone newline when the API reports no run. On failure
+/// it writes nothing.
+#[cfg(feature = "live")]
+pub fn print_latest_run_id(
+    transport: &dyn https::Transport,
+    repo: &str,
+    branch: &str,
+    token: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    print(out, &live::latest_run_id(transport, repo, branch, token)?)
 }
 
 /// The run, its jobs, logs and formulae: from `--run-json`, `--jobs-json`,

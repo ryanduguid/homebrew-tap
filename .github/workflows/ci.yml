@@ -78,9 +78,9 @@ jobs:
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            # The latest completed main run of this workflow. Empty only when none is listed
-            # (a new repository), which leaves a structure check; listed runs of which none
-            # qualifies fail the step.
+            # The latest completed main run of this workflow. Empty only when the API reports
+            # no run (a new repository), which leaves a structure check; any other reply
+            # without a qualifying run fails the step.
             main_run_id="$(tools/ci-tools/target/release/ci-tools latest-run-id --repo "$REPO" --branch main)"
             if [ -n "$main_run_id" ]; then
               run_sha="$(gh api "repos/${REPO}/actions/runs/${main_run_id}" --jq .head_sha)"

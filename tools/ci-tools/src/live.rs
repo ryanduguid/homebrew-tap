@@ -82,12 +82,13 @@ pub fn check_names(repo: &str, branch: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// `_select_repo_run`: the first candidate that parses and passes the
-/// provenance checks; `None` only for an empty or absent list. A list that
-/// holds runs but none that qualifies fails closed.
-fn select_run(candidates: Option<&Value>, repo: &str, branch: &str) -> Result<Option<Run>, Error> {
-    let candidates = match candidates {
-        None => return Ok(None),
+/// `_select_repo_run`: the first candidate in the reply that parses and passes
+/// the provenance checks. `None` only when the API reports no run at all: an
+/// empty `workflow_runs` list with `total_count` 0. Any other reply without a
+/// qualifying run fails closed.
+fn select_run(reply: &Value, repo: &str, branch: &str) -> Result<Option<Run>, Error> {
+    let candidates = match reply.get("workflow_runs") {
+        None => return fail("The runs reply has no workflow_runs list".into()),
         Some(Value::Array(candidates)) => candidates,
         Some(_) => return fail("workflow_runs is not a list".into()),
     };
@@ -99,8 +100,12 @@ fn select_run(candidates: Option<&Value>, repo: &str, branch: &str) -> Result<Op
             return Ok(Some(run));
         }
     }
+    let total = reply.get("total_count").unwrap_or(&Value::Null);
     match candidates.len() {
-        0 => Ok(None),
+        0 if total.as_u64() == Some(0) => Ok(None),
+        0 => fail(format!(
+            "The runs reply lists no run but gives total_count {total}"
+        )),
         count => fail(format!(
             "None of the {count} completed ci.yml runs listed on branch {branch} qualifies"
         )),
@@ -180,7 +185,7 @@ impl Api<'_> {
         let query = format!("branch={branch}&status=completed&per_page=10");
         let (payload, _) =
             self.json(&self.url(&format!("actions/workflows/ci.yml/runs?{query}")))?;
-        select_run(payload.get("workflow_runs"), self.repo, branch)
+        select_run(&payload, self.repo, branch)
     }
 
     /// `_fetch_json_with_headers`: a JSON object and the response headers.
@@ -310,7 +315,7 @@ impl Api<'_> {
 }
 
 /// The ID of the latest completed `ci.yml` run on `branch`, or an empty string
-/// when the API lists no completed run (a new repository).
+/// when the API reports no completed run (a new repository).
 pub fn latest_run_id(
     transport: &dyn Transport,
     repo: &str,

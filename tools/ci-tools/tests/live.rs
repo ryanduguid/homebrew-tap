@@ -2,10 +2,12 @@
 
 mod common;
 
+use ci_tools::Error;
 use ci_tools::live::{check_names, fetch, headers, latest_run_id, token};
+use ci_tools::print_latest_run_id;
 use common::live::*;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn latest_run_skips_forks_and_follows_log_redirects() {
@@ -222,7 +224,10 @@ fn malformed_and_empty_run_lists() {
         .add(&runs_url, reply(200, b"[]", &[]))
         .add(&runs_url, reply(200, b"{", &[]))
         .add(&runs_url, reply(200, b"\xff", &[]))
-        .add(&runs_url, reply(200, b"{}", &[]))
+        .add(
+            &runs_url,
+            ok(&json!({"total_count": 0, "workflow_runs": []})),
+        )
         .add(&runs_url, reply(200, b"{\"workflow_runs\": {}}", &[]))
         .add(&runs_url, ok(&fork_only));
     assert_eq!(
@@ -242,14 +247,96 @@ fn malformed_and_empty_run_lists() {
     );
 }
 
+/// The latest-run lookup's result for one reply to the runs request.
+fn latest_for(reply: &Value) -> Result<String, Error> {
+    let routes = Routes::default().add(&runs_url(), ok(reply));
+    latest_run_id(&routes, REPO, "main", None)
+}
+
+/// A qualifying run of this repository's `main` with the given ID.
+fn main_run(id: u64) -> Value {
+    run_payload(
+        &json!({"id": id, "html_url": format!("https://github.com/{REPO}/actions/runs/{id}")}),
+    )
+}
+
 #[test]
-fn the_latest_run_id_is_empty_only_for_an_empty_list() {
+fn the_latest_run_id_is_empty_only_when_the_api_reports_no_run() {
+    // A new repository: the caller falls back to a structure check.
+    let none = json!({"total_count": 0, "workflow_runs": []});
+    assert_eq!(latest_for(&none), Ok(String::new()));
+}
+
+#[test]
+fn a_reply_without_a_run_list_fails() {
+    let missing = "The runs reply has no workflow_runs list";
+    assert_eq!(failure(latest_for(&json!({}))), missing);
+    assert_eq!(
+        failure(latest_for(&json!({"message": "Server Error"}))),
+        missing
+    );
+    assert_eq!(failure(latest_for(&json!({"total_count": 0}))), missing);
+    let not_list = "workflow_runs is not a list";
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": null}))),
+        not_list
+    );
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": "[]"}))),
+        not_list
+    );
+}
+
+#[test]
+fn an_empty_run_list_with_runs_counted_fails() {
+    let empty = |total: Value| {
+        failure(latest_for(
+            &json!({"total_count": total, "workflow_runs": []}),
+        ))
+    };
+    let message = "The runs reply lists no run but gives total_count";
+    assert_eq!(empty(json!(12)), format!("{message} 12"));
+    assert_eq!(empty(json!("0")), format!("{message} \"0\""));
+    assert_eq!(empty(json!(-1)), format!("{message} -1"));
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": []}))),
+        format!("{message} null")
+    );
+}
+
+#[test]
+fn the_newest_qualifying_run_wins() {
+    // The API lists newest first: a newer pull request run is passed over, and
+    // of the 2 qualifying runs the newer is chosen.
+    let newer_pull_request = run_payload(&json!({"id": 9, "event": "pull_request"}));
+    let runs =
+        json!({"total_count": 3, "workflow_runs": [newer_pull_request, main_run(8), main_run(7)]});
+    assert_eq!(latest_for(&runs), Ok("8".to_owned()));
+}
+
+#[test]
+fn the_command_prints_the_id_and_a_newline() {
+    let print = |reply: &Value| {
+        let routes = Routes::default().add(&runs_url(), ok(reply));
+        let mut out = Vec::new();
+        let result = print_latest_run_id(&routes, REPO, "main", None, &mut out);
+        (result, String::from_utf8(out).expect("utf-8"))
+    };
+    let runs = json!({"total_count": 2, "workflow_runs": [main_run(8), main_run(7)]});
+    assert_eq!(print(&runs), (Ok(()), "8\n".to_owned()));
+    let none = json!({"total_count": 0, "workflow_runs": []});
+    assert_eq!(print(&none), (Ok(()), "\n".to_owned()));
+    let (result, out) = print(&json!({}));
+    assert_eq!(failure(result), "The runs reply has no workflow_runs list");
+    assert_eq!(out, "");
+}
+
+#[test]
+fn the_latest_run_id_fails_closed_when_no_listed_run_qualifies() {
     let runs_url = runs_url();
     let fork = run_payload(&json!({"id": 5, "head_repository": {"full_name": "other/tap"}}));
     let pull_request = run_payload(&json!({"id": 6, "event": "pull_request"}));
     let routes = Routes::default()
-        .add(&runs_url, ok(&json!({"workflow_runs": []})))
-        .add(&runs_url, ok(&json!({"total_count": 0})))
         .add(
             &runs_url,
             ok(&json!({"workflow_runs": [fork, pull_request]})),
@@ -260,9 +347,6 @@ fn the_latest_run_id_is_empty_only_for_an_empty_list() {
         )
         .add(&runs_url, ok(&json!({"workflow_runs": null})));
     let latest = || latest_run_id(&routes, REPO, "main", Some("secret-token"));
-    // A new repository: no run listed, so the caller falls back to a structure check.
-    assert_eq!(latest(), Ok(String::new()));
-    assert_eq!(latest(), Ok(String::new()));
     // Runs listed, none from this repository's main: fail closed.
     assert_eq!(
         failure(latest()),
