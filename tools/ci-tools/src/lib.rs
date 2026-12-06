@@ -53,6 +53,19 @@
 //! `select-matrix` output with U+FFFD where Python wrote a `\udcXX` escape.
 //! Such a formula fails later in both versions (brew and the name check refuse
 //! it).
+//!
+//! # The pull request check
+//!
+//! On a pull request, `ci.yml` runs `ci-table --check --ignore-citation`
+//! against the latest completed run on `main`: the table's rows must match that
+//! run's rendering, and the README's 'Last verified' line need only be a
+//! well-formed citation of a run of this repository on `main`. A merge to `main`
+//! therefore no longer turns every open pull request red until the README is
+//! refreshed. What this check no longer detects: a stale citation next to
+//! current rows (rows matching the latest run under a line citing an older
+//! one). On push, schedule and dispatch the workflow still looks the cited run
+//! up through the REST API, so the citation must name a real run, and checks
+//! the table's formulae and versions against that run's.
 
 pub mod eval;
 pub mod formula;
@@ -141,6 +154,7 @@ const TABLE_OPTS: Opts = &[
     ("--write", Arg::Switch),
     ("--check", Arg::Switch),
     ("--check-readme", Arg::Switch),
+    ("--ignore-citation", Arg::Switch),
 ];
 const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
 
@@ -300,6 +314,10 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
             "choose one of --write, --check and --check-readme".into(),
         ));
     }
+    let ignore_citation = values.contains_key("--ignore-citation");
+    if ignore_citation && !modes[1] {
+        return Err(Error::Usage("--ignore-citation needs --check".into()));
+    }
     if modes[2] {
         return check_readme(values, get);
     }
@@ -309,10 +327,15 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     );
     let ((run, jobs, logs), formulas) = load_run(values, &repo, &branch)?;
     let rows = table::build_rows(&formulas, &jobs, &logs, run.conclusion.as_deref());
-    let block = table::render(&run, &rows, &repo, &branch)?;
+    let mut block = table::render(&run, &rows, &repo, &branch)?;
+    let readme = get("--readme", "README.md");
+    if ignore_citation {
+        let current = py::read_text(Path::new(&readme))?;
+        block = table::with_readme_citation(&current, &block, &repo, &branch)?;
+    }
     match modes {
-        [true, ..] => update_readme(&get("--readme", "README.md"), &block, true),
-        [_, true, _] => update_readme(&get("--readme", "README.md"), &block, false),
+        [true, ..] => update_readme(&readme, &block, true),
+        [_, true, _] => update_readme(&readme, &block, false),
         _ => print(out, &block),
     }
 }

@@ -75,6 +75,8 @@ Last verified against [`Test Homebrew formulae` run #113 (`47627142168`)](https:
 | `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
+On a pull request, CI compares these rows with the latest completed run on `main` and ignores the 'Last verified' line, so a stale citation next to current rows passes there; on pushes to `main`, CI checks that the citation names a real run and that the table lists that run's formulae and versions.
+
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh

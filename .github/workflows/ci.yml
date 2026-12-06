@@ -93,9 +93,11 @@ jobs:
               mkdir -p "${tmpdir}/run-tree"
               git archive "$run_sha" Formula | tar -x -C "${tmpdir}/run-tree"
               tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/run-tree/Formula"
-              # Its jobs, logs and formulae, read through the REST API.
+              # Its jobs, logs and formulae, read through the REST API. The rows must match
+              # its rendering; the 'Last verified' line need only cite a run of main.
               tools/ci-tools/target/release/ci-tools ci-table \
                 --check \
+                --ignore-citation \
                 --run-id "$main_run_id" \
                 --repo "$REPO" \
                 --branch main \

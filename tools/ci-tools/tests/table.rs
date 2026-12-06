@@ -242,6 +242,80 @@ fn write_and_check_the_readme() {
 }
 
 #[test]
+fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    tree(root, &run_value(), &all_split());
+    let path = root.join("README.md");
+    let alpha = format!("| `alpha` | 1.0 | {PASS} | {TAGS} (poured in CI) |");
+    let beta = format!("| `beta` | 2.0 | {PASS} | Source only |");
+    let older = CITATION
+        .replace("run #3 (`7`)", "run #2 (`6`)")
+        .replace("runs/7", "runs/6");
+    let current = block(&[&alpha, &beta]);
+    let check = |text: &str, extra: &[&str]| {
+        fs::write(&path, readme(&text.replace(CITATION, &older))).expect("write");
+        cli(&table_args(root, extra)).0
+    };
+    let rows_only = ["--check", "--ignore-citation"];
+    // An older cited run beside the latest run's rows passes; the full check refuses it.
+    assert_eq!(check(&current, &rows_only), Ok(()));
+    assert_eq!(
+        failure(check(&current, &["--check"])),
+        format!("{}: the CI table differs from the rendered run", s(&path))
+    );
+    // The push path reads the cited run and checks the structure, as before.
+    assert_eq!(cited_run_id_of(&path), "6");
+    let formula_dir = root.join("Formula");
+    let structure = [
+        "ci-table",
+        "--check-readme",
+        "--strict-inventory",
+        "--readme",
+        s(&path),
+        "--formula-dir",
+        s(&formula_dir),
+    ];
+    assert_eq!(run(&structure).0, Ok(()));
+    // A row that differs from the latest run fails.
+    let stale_row = block(&[&alpha, &beta.replace("2.0", "1.9")]);
+    assert_eq!(
+        failure(check(&stale_row, &rows_only)),
+        format!("{}: the CI table differs from the rendered run", s(&path))
+    );
+    // The README's citation must still cite a run of this repository on the branch.
+    for bad in [
+        older.replace("ryanduguid/homebrew-tap", "other/tap"),
+        older.replace("runs/6", "runs/5"),
+        String::new(),
+    ] {
+        fs::write(&path, readme(&current.replace(CITATION, &bad))).expect("write");
+        assert_eq!(
+            failure(cli(&table_args(root, &rows_only)).0),
+            "Missing or malformed run citation line",
+            "{bad}"
+        );
+    }
+    fs::write(&path, readme("")).expect("write");
+    assert_eq!(
+        failure(cli(&table_args(root, &rows_only)).0),
+        "Missing or malformed run citation line"
+    );
+    for mode in ["--write", "--check-readme"] {
+        assert_eq!(
+            usage_error(cli(&table_args(root, &[mode, "--ignore-citation"])).0),
+            "--ignore-citation needs --check"
+        );
+    }
+}
+
+fn cited_run_id_of(path: &Path) -> String {
+    let (result, printed) = run(&["cited-run-id", "--readme", s(path)]);
+    assert_eq!(result, Ok(()));
+    printed.trim_end().to_owned()
+}
+
+#[test]
 fn check_readme_mode() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();

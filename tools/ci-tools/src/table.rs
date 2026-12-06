@@ -275,12 +275,33 @@ fn table_names(
     seen
 }
 
+/// Whether `line` cites a run of `repo` on `branch`, with matching run IDs.
+fn cites(line: &str, repo: &str, branch: &str) -> bool {
+    CITATION_RE
+        .captures(line)
+        .is_some_and(|found| found[2] == found[4] && &found[3] == repo && &found[5] == branch)
+}
+
+/// `block` with its citation line replaced by the README's own, which must
+/// cite a run of `repo` on `branch`: checking the README against the result
+/// compares the rows alone.
+pub fn with_readme_citation(
+    readme: &str,
+    block: &str,
+    repo: &str,
+    branch: &str,
+) -> Result<String, Error> {
+    let lines = block_lines(readme)?;
+    let Some(citation) = lines.first().filter(|line| cites(line, repo, branch)) else {
+        return fail("Missing or malformed run citation line".into());
+    };
+    let (_, rows) = block.split_once('\n').expect("a rendered block has rows");
+    Ok(format!("{citation}\n{rows}"))
+}
+
 /// `_validate_ci_header`.
 fn header_errors(lines: &[&str], repo: &str, branch: &str, errors: &mut Vec<String>) {
-    let cited = CITATION_RE
-        .captures(lines[0])
-        .filter(|found| found[2] == found[4] && &found[3] == repo && &found[5] == branch);
-    if cited.is_none() {
+    if !cites(lines[0], repo, branch) {
         errors.push("Missing or malformed run citation line".into());
     }
     if !lines[1].is_empty() {
