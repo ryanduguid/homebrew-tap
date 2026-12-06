@@ -98,9 +98,16 @@ fn job_pages_are_followed() {
     assert_eq!(jobs.len(), 2);
 }
 
+/// Each case's pages must fail with its message.
+fn assert_page_faults(cases: Vec<(Vec<(String, Reply)>, String)>) {
+    for (pages, message) in cases {
+        assert_eq!(failure(fetch_id(&paged(pages))), message);
+    }
+}
+
 #[test]
-fn bad_job_pages_are_refused() {
-    let cases: Vec<(Vec<(String, Reply)>, String)> = vec![
+fn inconsistent_job_pages_are_refused() {
+    assert_page_faults(vec![
         (
             vec![(
                 p1(),
@@ -119,6 +126,12 @@ fn bad_job_pages_are_refused() {
             vec![(p1(), page(body(5, json!([job(10, "ubuntu-latest")])), None))],
             "Incomplete jobs response: 1 != 5".into(),
         ),
+    ]);
+}
+
+#[test]
+fn malformed_job_pages_are_refused() {
+    assert_page_faults(vec![
         (
             vec![(p1(), page(json!({"jobs": []}).to_string(), None))],
             "Jobs payload missing total_count".into(),
@@ -147,10 +160,7 @@ fn bad_job_pages_are_refused() {
             ],
             format!("Pagination loop detected at {API}/repos/{REPO}/{}", p1()),
         ),
-    ];
-    for (pages, message) in cases {
-        assert_eq!(failure(fetch_id(&paged(pages))), message);
-    }
+    ]);
 }
 
 #[test]
