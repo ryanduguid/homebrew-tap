@@ -3,11 +3,15 @@
 //! # Porting notes
 //!
 //! Exit codes, stdout and every byte written to `GITHUB_OUTPUT` match the
-//! Python helper: exit 0 on success, 1 on a failure, 2 on a command-line error
-//! (option abbreviations, `--opt=value`, negative-number and spaced values and
-//! `--` are read as argparse read them). Stderr is this crate's own one-line
-//! message, not Python's traceback or argparse wording, and `--help` prints a
-//! short usage line.
+//! Python helper for the command lines the workflows pass: exit 0 on success,
+//! 1 on a failure, 2 on a command-line error. Stderr is this crate's own
+//! one-line message, not Python's traceback or argparse wording, and `--help`
+//! prints a short usage line.
+//!
+//! Options are full flag names, each followed by its value as the next
+//! argument. Anything else exits 2, including what argparse accepted: unique
+//! prefixes (`--formula-d`), `--opt=value`, `--`, a repeated option and an
+//! option before the command.
 //!
 //! Inputs the Python accepted and this crate refuses (stricter, never looser):
 //! - `select-matrix --ci-changed true` that finds no formula exits 1. Python
@@ -35,7 +39,7 @@ pub mod matrix;
 pub mod py;
 pub mod receipt;
 
-use std::{collections::HashMap, fmt, fs::OpenOptions, io::Write, path::Path, sync::LazyLock};
+use std::{collections::HashMap, fmt, fs::OpenOptions, io::Write, path::Path};
 
 const HELP: [&str; 2] = ["-h", "--help"];
 
@@ -64,102 +68,61 @@ impl fmt::Display for Error {
     }
 }
 
-/// A command's options as (flag, required, allowed values), and its handler.
-type Opts = &'static [(&'static str, bool, &'static [&'static str])];
+/// How an option takes its value.
+#[derive(Clone, Copy)]
+enum Arg {
+    Required,
+    Optional,
+    /// Required, and one of these values.
+    Choice(&'static [&'static str]),
+}
+
+/// A command's options, and its handler.
+type Opts = &'static [(&'static str, Arg)];
 type Values = HashMap<&'static str, String>;
 type Handler = fn(&Values) -> Result<(), Error>;
 
 const RECEIPT_OPTS: Opts = &[
-    ("--cellar", true, &[]),
-    ("--formula", true, &[]),
-    ("--formula-file", true, &[]),
-    ("--github-output", true, &[]),
-    ("--tap", false, &[]),
+    ("--cellar", Arg::Required),
+    ("--formula", Arg::Required),
+    ("--formula-file", Arg::Required),
+    ("--github-output", Arg::Required),
+    ("--tap", Arg::Optional),
 ];
 const MATRIX_OPTS: Opts = &[
-    ("--formula-dir", true, &[]),
-    ("--changed-paths-file", false, &[]),
-    ("--ci-changed", true, &["true", "false"]),
-    ("--github-output", true, &[]),
+    ("--formula-dir", Arg::Required),
+    ("--changed-paths-file", Arg::Optional),
+    ("--ci-changed", Arg::Choice(&["true", "false"])),
+    ("--github-output", Arg::Required),
 ];
 
-/// argparse's match of an option string: exact, else a unique `--` prefix.
-fn resolve(arg: &str, flags: &[&'static str]) -> Result<Option<&'static str>, Error> {
-    let name = arg.split_once('=').map_or(arg, |(name, _)| name);
-    if let Some(flag) = flags.iter().find(|flag| **flag == name) {
-        return Ok(Some(flag));
-    }
-    if !name.starts_with("--") || name == "--" {
-        return Ok(None);
-    }
-    let mut hits = flags.iter().filter(|flag| flag.starts_with(name));
-    match (hits.next(), hits.next()) {
-        (None, _) => Ok(None),
-        (Some(flag), None) => Ok(Some(flag)),
-        _ => Err(Error::Usage(format!("ambiguous option {arg}"))),
-    }
-}
-
-static NEGATIVE_NUMBER_RE: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"\A-(?:\d+|\d*\.\d+)\n?\z").expect("valid pattern"));
-
-/// Whether argparse reads `arg` as an option string rather than a value.
-fn is_option(arg: &str, flags: &[&'static str]) -> bool {
-    if !arg.starts_with('-') || arg == "-" {
-        return false;
-    }
-    if !matches!(resolve(arg, flags), Ok(None)) {
-        return true;
-    }
-    !NEGATIVE_NUMBER_RE.is_match(arg) && !arg.contains(' ')
-}
-
-/// The options after the command, or `None` when help was asked for.
-/// Arguments argparse would leave over go to `extras`.
-fn parse_options(
-    opts: Opts,
-    args: &[String],
-    extras: &mut Vec<String>,
-) -> Result<Option<Values>, Error> {
-    let flags: Vec<&'static str> = opts.iter().map(|opt| opt.0).chain(HELP).collect();
+/// The options after the command: each a full flag name followed by its value.
+/// `None` when help was asked for.
+fn parse_options(opts: Opts, args: &[String]) -> Result<Option<Values>, Error> {
     let mut values = HashMap::new();
     let mut rest = args.iter();
     while let Some(arg) = rest.next() {
-        if arg == "--" {
-            extras.extend(std::iter::once(arg).chain(rest.by_ref()).cloned());
-            break;
-        }
-        let flag = if is_option(arg, &flags) {
-            resolve(arg, &flags)?
-        } else {
-            None
-        };
-        let Some(flag) = flag else {
-            extras.push(arg.clone());
-            continue;
-        };
-        if HELP.contains(&flag) {
+        if HELP.contains(&arg.as_str()) {
             return Ok(None);
         }
-        let value = match arg.split_once('=') {
-            Some((_, value)) => value.to_owned(),
-            None => match rest.as_slice().first() {
-                Some(value) if !is_option(value, &flags) => {
-                    rest.next();
-                    value.clone()
-                }
-                _ => return Err(Error::Usage(format!("{flag} needs a value"))),
-            },
+        let Some(&(flag, kind)) = opts.iter().find(|(flag, _)| flag == arg) else {
+            return Err(Error::Usage(format!("unrecognised argument {arg}")));
         };
-        let (_, _, choices) = opts.iter().find(|opt| opt.0 == flag).expect("known flag");
-        if !choices.is_empty() && !choices.contains(&value.as_str()) {
+        let value = rest
+            .next()
+            .ok_or_else(|| Error::Usage(format!("{flag} needs a value")))?;
+        if let Arg::Choice(choices) = kind
+            && !choices.contains(&value.as_str())
+        {
             return Err(Error::Usage(format!("{flag} must be one of {choices:?}")));
         }
-        values.insert(flag, value);
+        if values.insert(flag, value.clone()).is_some() {
+            return Err(Error::Usage(format!("{flag} given twice")));
+        }
     }
-    if let Some((flag, ..)) = opts
+    if let Some((flag, _)) = opts
         .iter()
-        .find(|(flag, required, _)| *required && !values.contains_key(flag))
+        .find(|(flag, kind)| !matches!(kind, Arg::Optional) && !values.contains_key(flag))
     {
         return Err(Error::Usage(format!("{flag} is required")));
     }
@@ -210,39 +173,22 @@ fn select_matrix(values: &Values) -> Result<(), Error> {
 
 /// Run the command line `args` (program name excluded); help goes to `out`.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
-    let mut extras = Vec::new();
-    let mut rest = args.iter();
-    let command = loop {
-        let arg = rest
-            .next()
-            .ok_or_else(|| Error::Usage("a command is required".into()))?;
-        // CPython 3.12.3, the runners' python3, takes a leading `--` as the command.
-        if arg == "--" || !is_option(arg, &HELP) {
-            break arg;
-        }
-        if resolve(arg, &HELP)?.is_some() {
-            return help(out);
-        }
-        extras.push(arg.clone());
+    let Some((command, rest)) = args.split_first() else {
+        return Err(Error::Usage("a command is required".into()));
     };
     let (opts, handler): (Opts, Handler) = match command.as_str() {
         "verify-receipt" => (RECEIPT_OPTS, verify_receipt),
         "select-matrix" => (MATRIX_OPTS, select_matrix),
+        help if HELP.contains(&help) => return help_text(out),
         _ => return Err(Error::Usage(format!("unknown command {command}"))),
     };
-    let Some(values) = parse_options(opts, rest.as_slice(), &mut extras)? else {
-        return help(out);
-    };
-    if !extras.is_empty() {
-        return Err(Error::Usage(format!(
-            "unrecognised arguments: {}",
-            extras.join(" ")
-        )));
+    match parse_options(opts, rest)? {
+        Some(values) => handler(&values),
+        None => help_text(out),
     }
-    handler(&values)
 }
 
-fn help(out: &mut dyn Write) -> Result<(), Error> {
+fn help_text(out: &mut dyn Write) -> Result<(), Error> {
     writeln!(
         out,
         "usage: ci-tools {{verify-receipt,select-matrix}} [--option value ...]"

@@ -1,5 +1,5 @@
-//! Command-line parsing: which arguments argparse accepted and which it refused
-//! with exit 2. `test_module_main_guard` is ported as `help_exits_zero`.
+//! Command-line parsing: full flag names with their values; anything else
+//! exits 2. `test_module_main_guard` is ported as `help_exits_zero`.
 
 mod common;
 
@@ -17,7 +17,7 @@ fn help_exits_zero() {
         .expect("runs");
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(String::from_utf8_lossy(&output.stdout), USAGE);
-    for args in [&["-h", "nope"][..], &["select-matrix", "--he"]] {
+    for args in [&["-h", "nope"][..], &["select-matrix", "--help"]] {
         assert_eq!(run(args), (Ok(()), USAGE.to_owned()), "{args:?}");
     }
 }
@@ -73,78 +73,65 @@ fn non_utf8_arguments_are_usage_errors() {
     );
 }
 
-const USAGE_ERRORS: [(&[&str], &str); 11] = [
-    (&["nope"], "unknown command nope"),
-    (
-        &[
-            "--x",
-            "select-matrix",
-            "--formula-dir",
-            "F",
-            "--ci-changed",
-            "true",
-            "--github-output",
-            "o",
-            "extra",
-        ],
-        "unrecognised arguments: --x extra",
-    ),
-    (&["--", "select-matrix"], "unknown command --"),
-    (
-        &["select-matrix", "--formula-dir"],
-        "--formula-dir needs a value",
-    ),
-    (
-        &["select-matrix", "--formula-dir", "--ci-changed", "true"],
-        "--formula-dir needs a value",
-    ),
-    (
-        &["select-matrix", "--ci-changed", "maybe"],
-        "--ci-changed must be one of [\"true\", \"false\"]",
-    ),
-    (
-        &["select-matrix", "--ci-changed", "true"],
-        "--formula-dir is required",
-    ),
-    (
-        &["verify-receipt", "--form", "x"],
-        "ambiguous option --form",
-    ),
-    (&["verify-receipt", "--form=x"], "ambiguous option --form=x"),
-    (
-        &[
-            "select-matrix",
-            "--bogus",
-            "--formula-dir",
-            "F",
-            "--ci-changed",
-            "true",
-            "--github-output",
-            "o",
-            "--",
-            "--x",
-        ],
-        "unrecognised arguments: --bogus -- --x",
-    ),
-    (
-        &[
-            "select-matrix",
-            "--formula-dir",
-            "F",
-            "--ci-changed",
-            "true",
-            "--github-output",
-            "o",
-            "-",
-        ],
-        "unrecognised arguments: -",
-    ),
+const MATRIX: [&str; 7] = [
+    "select-matrix",
+    "--formula-dir",
+    "F",
+    "--ci-changed",
+    "true",
+    "--github-output",
+    "o",
 ];
+
+/// `MATRIX` with `extra` appended.
+fn matrix_with(extra: &[&'static str]) -> Vec<&'static str> {
+    MATRIX.iter().chain(extra).copied().collect()
+}
 
 #[test]
 fn usage_errors() {
-    for (args, expected) in USAGE_ERRORS {
-        let result = run(args).0;
+    let cases: [(Vec<&str>, &str); 14] = [
+        (vec!["nope"], "unknown command nope"),
+        (vec!["--x", "select-matrix"], "unknown command --x"),
+        (vec!["--", "select-matrix"], "unknown command --"),
+        (matrix_with(&["extra"]), "unrecognised argument extra"),
+        (matrix_with(&["-"]), "unrecognised argument -"),
+        (matrix_with(&["--", "--x"]), "unrecognised argument --"),
+        (
+            vec!["select-matrix", "--formula-d", "F"],
+            "unrecognised argument --formula-d",
+        ),
+        (
+            vec!["select-matrix", "--ci-changed=true"],
+            "unrecognised argument --ci-changed=true",
+        ),
+        (
+            vec!["select-matrix", "--formula-dir"],
+            "--formula-dir needs a value",
+        ),
+        (
+            vec!["select-matrix", "--ci-changed", "maybe"],
+            "--ci-changed must be one of [\"true\", \"false\"]",
+        ),
+        (
+            vec!["select-matrix", "--ci-changed", "true"],
+            "--formula-dir is required",
+        ),
+        (
+            vec!["select-matrix", "--formula-dir", "F"],
+            "--ci-changed is required",
+        ),
+        (
+            matrix_with(&["--formula-dir", "G"]),
+            "--formula-dir given twice",
+        ),
+        (
+            vec!["verify-receipt", "--formula", "x"],
+            "--cellar is required",
+        ),
+    ];
+    for (args, expected) in cases {
+        let result = run(&args).0;
         assert_eq!(
             result.as_ref().map_err(Error::exit_code),
             Err(2),
@@ -159,18 +146,19 @@ fn usage_errors() {
 }
 
 #[test]
-fn option_values_follow_argparse() {
+fn values_are_taken_verbatim() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-    // A negative number, a value with a space and an abbreviation are accepted;
-    // the directories do not exist, so nothing is selected.
-    for dir in ["-1", "-x y", "-.5"] {
+    // A value may start with `-` or hold a space; these directories do not
+    // exist, so nothing is selected.
+    for dir in ["-1", "-x y", "--ci-changed"] {
         let out = root.join("out");
         let (result, _) = run(&[
             "select-matrix",
-            "--formula-d",
+            "--formula-dir",
             dir,
-            "--ci-changed=false",
+            "--ci-changed",
+            "false",
             "--github-output",
             s(&out),
         ]);
@@ -195,6 +183,28 @@ fn option_values_follow_argparse() {
             blocked.display()
         ))
     );
+}
+
+#[test]
+fn ci_changed_true_without_formulae_fails_and_writes_nothing() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fdir = tmp.path().join("Formula");
+    fs::create_dir(&fdir).expect("mkdir");
+    fs::write(fdir.join("notes.txt"), "").expect("write");
+    let out = tmp.path().join("out");
+    let output = Command::new(env!("CARGO_BIN_EXE_ci-tools"))
+        .args(["select-matrix", "--formula-dir"])
+        .arg(&fdir)
+        .args(["--ci-changed", "true", "--github-output"])
+        .arg(&out)
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!("ci-tools: no formulae found in {}\n", fdir.display())
+    );
+    assert!(!out.exists());
 }
 
 /// A writer that always fails, as a closed stdout would.
