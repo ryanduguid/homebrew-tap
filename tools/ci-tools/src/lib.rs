@@ -65,11 +65,13 @@
 //! run's rendering, and the README's 'Last verified' line need only be a
 //! well-formed citation of a run of this repository on `main`. A merge to `main`
 //! therefore no longer turns every open pull request red until the README is
-//! refreshed. What this check no longer detects: a stale citation next to
-//! current rows (rows matching the latest run under a line citing an older
-//! one). On push, schedule and dispatch the workflow still looks the cited run
-//! up through the REST API, so the citation must name a real run, and checks
-//! the table's formulae and versions against that run's.
+//! refreshed. The pull request check verifies none of the citation's facts: its
+//! run number, run ID, date, SHA, event and result go unchecked, so a citation
+//! that is stale, untrue or names a run that does not exist passes there. On
+//! push, schedule and dispatch the workflow looks the cited run up through the
+//! REST API and checks the table's formulae and versions against that run's,
+//! so a citation naming no real run passes the pull request and then fails on
+//! `main` after the merge. Only `ci-table --write` should change the line.
 //!
 //! The pull request check takes its run from `latest-run-id`: the first of the
 //! 10 completed `ci.yml` runs the API lists for `main` that passes the full
