@@ -1,5 +1,5 @@
 //! Formula parsing, ported from `FormulaParsingTests` in `test_ci_log_eval.py`
-//! (the name and version cases; bottle tags stay with the Python until phase 2).
+//! (the name and version cases; bottle tags are tested in `table.rs` and `live.rs`).
 
 mod common;
 

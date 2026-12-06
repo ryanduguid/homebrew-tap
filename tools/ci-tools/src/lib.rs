@@ -272,6 +272,9 @@ fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> 
     }
     match errors.len() {
         0 => Ok(()),
+        1 => Err(Error::Failed(format!(
+            "{readme}: 1 problem in the CI table"
+        ))),
         count => Err(Error::Failed(format!(
             "{readme}: {count} problems in the CI table"
         ))),

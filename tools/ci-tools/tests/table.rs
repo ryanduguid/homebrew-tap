@@ -373,8 +373,15 @@ fn check_readme_mode() {
     fs::write(root.join("Formula/gamma.rb"), BETA).expect("write");
     assert_eq!(
         failure(check(&["--check-readme", "--strict-inventory"])),
-        format!("{}: 1 problems in the CI table", s(&path))
+        format!("{}: 1 problem in the CI table", s(&path))
     );
+    let older_alpha = alpha.replace("1.0", "0.9");
+    fs::write(&path, readme(&block(&[&older_alpha, &beta]))).expect("write");
+    assert_eq!(
+        failure(check(&["--check-readme", "--strict-inventory"])),
+        format!("{}: 2 problems in the CI table", s(&path))
+    );
+    fs::write(&path, readme(&block(&[&alpha, &beta]))).expect("write");
     assert_eq!(
         check(&[
             "--check-readme",

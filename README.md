@@ -80,7 +80,7 @@ On a pull request, CI compares these rows with the latest completed run on `main
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh
-cargo build --release --manifest-path tools/ci-tools/Cargo.toml
+(cd tools/ci-tools && cargo build --release --locked)
 tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
