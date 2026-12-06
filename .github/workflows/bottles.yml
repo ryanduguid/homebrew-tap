@@ -36,36 +36,37 @@ jobs:
         env:
           INPUT_FORMULA: ${{ inputs.formula }}
         run: |
-          python3 - <<'PY'
-          import json, os, pathlib, re, sys
-          inp = os.environ["INPUT_FORMULA"].strip()
-          available = sorted(p.stem for p in pathlib.Path("Formula").glob("*.rb"))
-          if inp == "all":
-              formulae = [
-                  f
-                  for f in available
-                  if not re.search(
-                      r"^\s*bottle do\b",
-                      (pathlib.Path("Formula") / f"{f}.rb").read_text(encoding="utf-8"),
-                      re.M,
-                  )
-              ]
-          elif re.fullmatch(r"[a-z0-9-]+", inp) and inp in available:
-              formulae = [inp]
-          else:
-              sys.exit(f"unknown formula {inp!r}; expected 'all' or one of {available}")
-          items = [
-              {"formula": f, "os": os_name}
-              for f in formulae
-              for os_name in ["macos-latest", "ubuntu-latest", "ubuntu-24.04-arm"]
-          ]
-          has_work = "true" if items else "false"
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write("matrix=" + json.dumps({"include": items}) + "\n")
-              fh.write(f"has_work={has_work}\n")
-              fh.write(f"formula_arg={inp}\n")
-              fh.write(f"formulae={' '.join(formulae)}\n")
-          PY
+          set -euo pipefail
+          export LC_ALL=C
+          shopt -s nullglob
+          inp="${INPUT_FORMULA#"${INPUT_FORMULA%%[![:space:]]*}"}"
+          inp="${inp%"${inp##*[![:space:]]}"}"
+          available=()
+          for rb in Formula/*.rb; do
+            available+=("$(basename "$rb" .rb)")
+          done
+          formulae=()
+          if [ "$inp" = "all" ]; then
+            for name in "${available[@]}"; do
+              grep -qE '^[[:space:]]*bottle do\b' "Formula/${name}.rb" || formulae+=("$name")
+            done
+          elif [[ "$inp" =~ ^[a-z0-9-]+$ ]] && [ -f "Formula/${inp}.rb" ]; then
+            formulae=("$inp")
+          else
+            echo "unknown formula '${inp}'; expected 'all' or one of: ${available[*]}" >&2
+            exit 1
+          fi
+          matrix="$(jq -cn '{include: [$ARGS.positional[] as $f | ("macos-latest", "ubuntu-latest", "ubuntu-24.04-arm") | {formula: $f, os: .}]}' --args "${formulae[@]}")"
+          has_work=false
+          if [ "${#formulae[@]}" -gt 0 ]; then
+            has_work=true
+          fi
+          {
+            echo "matrix=${matrix}"
+            echo "has_work=${has_work}"
+            echo "formula_arg=${inp}"
+            echo "formulae=${formulae[*]}"
+          } >> "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
@@ -103,7 +104,7 @@ jobs:
           set -euo pipefail
           brew tap ryanduguid/tap "$GITHUB_WORKSPACE"
           brew trust ryanduguid/tap
-          version="$(brew info --json=v2 "ryanduguid/tap/$FORMULA" | python3 -c 'import json,sys; print(json.load(sys.stdin)["formulae"][0]["versions"]["stable"])')"
+          version="$(brew info --json=v2 "ryanduguid/tap/$FORMULA" | jq -er '.formulae[0].versions.stable')"
           tag="bottles-${FORMULA}-${version}"
           root_url="https://github.com/ryanduguid/homebrew-tap/releases/download/${tag}"
           mkdir -p bottle-out
@@ -177,76 +178,52 @@ jobs:
               echo "Missing downloaded bottle JSON metadata for ${name}" >&2
               exit 1
             fi
-            version="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(next(iter(d.values()))["formula"]["pkg_version"])' "${jsons[0]}")"
+            version="$(jq -er 'first(.[]).formula.pkg_version' "${jsons[0]}")"
             tag="bottles-${name}-${version}"
 
             mkdir -p "release-assets/${name}" "attest-out/${name}"
-            python3 - "$name" "$tag" "$GITHUB_SHA" "release-assets/${name}" "attest-out/${name}" "${jsons[@]}" <<'PY'
-          import hashlib, json, pathlib, shutil, subprocess, sys
-
-          name, tag, target_sha, out_dir, attest_dir, *json_paths = sys.argv[1:]
-          out = pathlib.Path(out_dir)
-          att = pathlib.Path(attest_dir)
-          for jp in json_paths:
-              data = json.load(open(jp, encoding="utf-8"))
-              info = next(iter(data.values()))
-              for _os_tag, entry in info["bottle"]["tags"].items():
-                  src = pathlib.Path(jp).parent / entry["local_filename"]
-                  dst = out / entry["filename"]
-                  shutil.copy2(src, dst)
-
-          checksum_lines = []
-          want_digests = {}
-          for fpath in sorted(p for p in out.iterdir() if p.is_file() and p.name != "SHA256SUMS"):
-              digest = hashlib.sha256(fpath.read_bytes()).hexdigest()
-              checksum_lines.append(f"{digest}  {fpath.name}\n")
-              want_digests[fpath.name] = digest
-          sums_path = out / "SHA256SUMS"
-          sums_path.write_text("".join(checksum_lines), encoding="utf-8", newline="\n")
-          want_digests["SHA256SUMS"] = hashlib.sha256(sums_path.read_bytes()).hexdigest()
-
-          for fpath in sorted(out.iterdir()):
-              shutil.copy2(fpath, att / fpath.name)
-
-          r = subprocess.run(["gh", "release", "view", tag, "--json", "isDraft,assets"], check=False, text=True, capture_output=True)
-          if r.returncode != 0:
-              err = (r.stderr or r.stdout or "").lower()
-              if "release not found" not in err:
-                  raise SystemExit(f"{tag}: release lookup failed: {(r.stderr or r.stdout).strip()}")
-              version = tag.removeprefix(f"bottles-{name}-")
-              subprocess.check_call([
-                  "gh", "release", "create", tag,
-                  *(str(p) for p in sorted(out.iterdir())),
-                  "--draft",
-                  "--target", target_sha,
-                  "--title", f"Bottles for {name} {version}",
-                  "--notes", f"Prebuilt Homebrew bottles for {name} {version} (staged draft; published upon PR merge).",
-              ])
-          else:
-              rel = json.loads(r.stdout)
-              if not rel.get("isDraft"):
-                  raise SystemExit(f"Release {tag} is already published (immutable releases cannot be mutated).")
-              got_digests = {
-                  a["name"]: (a.get("digest") or "").removeprefix("sha256:")
-                  for a in rel.get("assets", [])
-                  if a.get("state") == "uploaded"
-              }
-              if got_digests != want_digests:
-                  # Unpublished drafts are safe to replace without touching any published release.
-                  print(f"Replacing incomplete/stale draft release {tag}")
-                  version = tag.removeprefix(f"bottles-{name}-")
-                  subprocess.check_call(["gh", "release", "delete", tag, "--yes"])
-                  subprocess.check_call([
-                      "gh", "release", "create", tag,
-                      *(str(p) for p in sorted(out.iterdir())),
-                      "--draft",
-                      "--target", target_sha,
-                      "--title", f"Bottles for {name} {version}",
-                      "--notes", f"Prebuilt Homebrew bottles for {name} {version} (staged draft; published upon PR merge).",
-                  ])
-              else:
-                  print(f"Reusing matching intact draft release {tag}")
-          PY
+            out="release-assets/${name}"
+            for jp in "${jsons[@]}"; do
+              pairs="$(jq -r 'first(.[]).bottle.tags[] | [.local_filename, .filename] | @tsv' "$jp")"
+              while IFS=$'\t' read -r local_filename filename; do
+                [ -n "$local_filename" ] || continue
+                cp -p "$(dirname "$jp")/${local_filename}" "${out}/${filename}"
+              done <<< "$pairs"
+            done
+            # sha256sum's lines are '<digest>  <name>', as SHA256SUMS has always held.
+            (cd "$out" && find . -maxdepth 1 -type f ! -name SHA256SUMS -printf '%f\0' | LC_ALL=C sort -z | xargs -0r sha256sum --) > "${out}.sums"
+            mv "${out}.sums" "${out}/SHA256SUMS"
+            want="$(cd "$out" && find . -maxdepth 1 -type f -printf '%f\0' | LC_ALL=C sort -z | xargs -0r sha256sum -- \
+              | jq -Rn '[inputs | capture("^(?<d>[0-9a-f]{64})  (?<n>.+)$") | {(.n): .d}] | add // {}')"
+            cp -p "$out"/* "attest-out/${name}/"
+            mapfile -d '' assets < <(find "$out" -maxdepth 1 -type f -print0 | LC_ALL=C sort -z)
+            create_draft() {
+              gh release create "$tag" "${assets[@]}" \
+                --draft \
+                --target "$GITHUB_SHA" \
+                --title "Bottles for ${name} ${version}" \
+                --notes "Prebuilt Homebrew bottles for ${name} ${version} (staged draft; published upon PR merge)."
+            }
+            if ! rel="$(gh release view "$tag" --json isDraft,assets 2>"${RUNNER_TEMP}/release-view.err")"; then
+              if ! grep -qi 'release not found' "${RUNNER_TEMP}/release-view.err"; then
+                echo "${tag}: release lookup failed: $(cat "${RUNNER_TEMP}/release-view.err")" >&2
+                exit 1
+              fi
+              create_draft
+            elif [ "$(jq -r '.isDraft == true' <<< "$rel")" != true ]; then
+              echo "Release ${tag} is already published (immutable releases cannot be mutated)." >&2
+              exit 1
+            else
+              got="$(jq -c '[.assets[]? | select(.state == "uploaded") | {(.name): ((.digest // "") | ltrimstr("sha256:"))}] | add // {}' <<< "$rel")"
+              if [ "$(jq -n --argjson got "$got" --argjson want "$want" '$got == $want')" = true ]; then
+                echo "Reusing matching intact draft release ${tag}"
+              else
+                # Unpublished drafts are safe to replace without touching any published release.
+                echo "Replacing incomplete/stale draft release ${tag}"
+                gh release delete "$tag" --yes
+                create_draft
+              fi
+            fi
 
             brew bottle --merge --write --no-commit --keep-old "${jsons[@]}"
           done

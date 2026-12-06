@@ -27,56 +27,53 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import json, pathlib, re, subprocess
-
-          def run_gh(args):
-              return subprocess.run(["gh", *args], check=False, text=True, capture_output=True)
-
-          to_publish = []
-          for rb in sorted(pathlib.Path("Formula").glob("*.rb")):
-              text = rb.read_text(encoding="utf-8")
-              m_root = re.search(
-                  r'^\s*root_url\s+"https://github\.com/ryanduguid/homebrew-tap/releases/download/(bottles-[^"]+)"',
-                  text,
-                  re.M,
-              )
-              if not m_root:
-                  continue
-              tag = m_root.group(1)
-              formula_name = rb.stem
-              prefix = f"bottles-{formula_name}-"
-              if not tag.startswith(prefix):
-                  raise SystemExit(f"{rb}: unexpected bottle root_url tag {tag} for {formula_name}")
-              version = tag.removeprefix(prefix)
-              digests = dict(re.findall(r'sha256\s+(?:cellar:\s+:\w+,\s+)?([a-z0-9_]+):\s+"([0-9a-f]{64})"', text))
-              if not digests:
-                  raise SystemExit(f"{rb}: bottle root_url {tag} found without sha256 digests")
-              r = run_gh(["release", "view", tag, "--json", "isDraft,assets"])
-              if r.returncode != 0:
-                  raise SystemExit(f"{tag}: release lookup failed for merged {rb}: {r.stderr.strip() or r.stdout.strip()}")
-              rel = json.loads(r.stdout)
-              asset_digests = {
-                  a["name"]: (a.get("digest") or "").removeprefix("sha256:")
-                  for a in rel.get("assets", [])
-                  if a.get("state") == "uploaded"
-              }
-              mismatches = []
-              for os_tag, want_sha in digests.items():
-                  expected_name = f"{formula_name}-{version}.{os_tag}.bottle.tar.gz"
-                  if asset_digests.get(expected_name) != want_sha:
-                      mismatches.append((expected_name, want_sha))
-              if mismatches:
-                  raise SystemExit(f"{tag}: digest mismatch against release assets: {mismatches}")
-              if rel.get("isDraft"):
-                  to_publish.append(tag)
-              else:
-                  print(f"{tag}: already published and verified")
+          export LC_ALL=C
+          shopt -s nullglob
+          err="${RUNNER_TEMP}/release-view.err"
+          to_publish=()
+          for rb in Formula/*.rb; do
+            tag="$(perl -ne 'if (m{^\s*root_url\s+"https://github\.com/ryanduguid/homebrew-tap/releases/download/(bottles-[^"]+)"}) { print $1; exit }' "$rb")"
+            [ -n "$tag" ] || continue
+            name="$(basename "$rb" .rb)"
+            prefix="bottles-${name}-"
+            if [[ "$tag" != "$prefix"* ]]; then
+              echo "${rb}: unexpected bottle root_url tag ${tag} for ${name}" >&2
+              exit 1
+            fi
+            version="${tag#"$prefix"}"
+            # os_tag<TAB>digest for each bottle line; a repeated os_tag keeps its last digest.
+            digests="$(perl -0777 -ne 'my %d; $d{$1} = $2 while /sha256\s+(?:cellar:\s+:\w+,\s+)?([a-z0-9_]+):\s+"([0-9a-f]{64})"/g; print map { "$_\t$d{$_}\n" } sort keys %d' "$rb")"
+            if [ -z "$digests" ]; then
+              echo "${rb}: bottle root_url ${tag} found without sha256 digests" >&2
+              exit 1
+            fi
+            if ! rel="$(gh release view "$tag" --json isDraft,assets 2>"$err")"; then
+              echo "${tag}: release lookup failed for merged ${rb}: $(cat "$err")" >&2
+              exit 1
+            fi
+            assets="$(jq -c '[.assets[]? | select(.state == "uploaded") | {(.name): ((.digest // "") | ltrimstr("sha256:"))}] | add // {}' <<< "$rel")"
+            mismatches=()
+            while IFS=$'\t' read -r os_tag want_sha; do
+              expected="${name}-${version}.${os_tag}.bottle.tar.gz"
+              if [ "$(jq -r --arg n "$expected" '.[$n] // ""' <<< "$assets")" != "$want_sha" ]; then
+                mismatches+=("${expected} ${want_sha}")
+              fi
+            done <<< "$digests"
+            if [ "${#mismatches[@]}" -gt 0 ]; then
+              echo "${tag}: digest mismatch against release assets: ${mismatches[*]}" >&2
+              exit 1
+            fi
+            if [ "$(jq -r '.isDraft == true' <<< "$rel")" = true ]; then
+              to_publish+=("$tag")
+            else
+              echo "${tag}: already published and verified"
+            fi
+          done
 
           # GitHub Releases lacks multi-release transactions; all referenced releases
           # are preflighted above under workflow concurrency, and failed promotions
           # can be safely re-run idempotently without --clobber.
-          for tag in to_publish:
-              subprocess.check_call(["gh", "release", "edit", tag, "--draft=false"])
-              print(f"Published immutable bottle release {tag}")
-          PY
+          for tag in "${to_publish[@]}"; do
+            gh release edit "$tag" --draft=false
+            echo "Published immutable bottle release ${tag}"
+          done

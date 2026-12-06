@@ -45,34 +45,40 @@ jobs:
           SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          import os, pathlib, re, sys
-
-          formula = os.environ["FORMULA"].strip()
-          version = os.environ["VERSION"].strip()
-          url = os.environ["URL"].strip()
-          sha256 = os.environ["SHA256"].strip().lower()
-
-          if not re.fullmatch(r"[a-z0-9-]+", formula) or not (pathlib.Path("Formula") / f"{formula}.rb").is_file():
-              sys.exit(f"unknown formula: {formula}")
-          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*", version):
-              sys.exit(f"invalid version: {version}")
-          if not re.fullmatch(r"https://github\.com/ryanduguid/[^\s\"']+", url):
-              sys.exit(f"invalid url: {url}")
-          if not re.fullmatch(r"[0-9a-f]{64}", sha256):
-              sys.exit(f"invalid sha256: {sha256}")
-
-          path = pathlib.Path("Formula") / f"{formula}.rb"
-          text = path.read_text(encoding="utf-8")
-          text, n_url = re.subn(r'^  url ".*"$', f'  url "{url}"', text, count=1, flags=re.M)
-          text, n_sha = re.subn(r'^  sha256 "[0-9a-f]{64}"$', f'  sha256 "{sha256}"', text, count=1, flags=re.M)
-          if n_url != 1 or n_sha != 1:
-              sys.exit(f"expected 1 url and 1 sha256 in {path}, got {n_url} and {n_sha}")
-          text = re.sub(r'\n  bottle do\n(?:.*\n)*?  end\n\n?', '\n', text)
-          path.write_text(text, encoding="utf-8", newline="\n")
-          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
-              fh.write(f"formula={formula}\nversion={version}\n")
-          PY
+          trim() {
+            local text="${1#"${1%%[![:space:]]*}"}"
+            printf '%s' "${text%"${text##*[![:space:]]}"}"
+          }
+          formula="$(trim "$FORMULA")"
+          version="$(trim "$VERSION")"
+          url="$(trim "$URL")"
+          sha256="$(trim "$SHA256")"
+          sha256="${sha256,,}"
+          url_re='^https://github\.com/ryanduguid/[^[:space:]"'"'"']+$'
+          if ! [[ "$formula" =~ ^[a-z0-9-]+$ ]] || [ ! -f "Formula/${formula}.rb" ]; then
+            echo "unknown formula: ${formula}" >&2
+            exit 1
+          fi
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$ ]]; then
+            echo "invalid version: ${version}" >&2
+            exit 1
+          fi
+          if ! [[ "$url" =~ $url_re ]]; then
+            echo "invalid url: ${url}" >&2
+            exit 1
+          fi
+          if ! [[ "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "invalid sha256: ${sha256}" >&2
+            exit 1
+          fi
+          # The first url and sha256 lines take the new values; any bottle block goes.
+          NEW_URL="$url" NEW_SHA="$sha256" perl -0777 -pi -e '
+            my $n_url = s/^  url ".*"$/  url "$ENV{NEW_URL}"/m ? 1 : 0;
+            my $n_sha = s/^  sha256 "[0-9a-f]{64}"$/  sha256 "$ENV{NEW_SHA}"/m ? 1 : 0;
+            die "expected 1 url and 1 sha256 in $ARGV, got $n_url and $n_sha\n" unless $n_url && $n_sha;
+            s/\n  bottle do\n(?:.*\n)*?  end\n\n?/\n/g;
+          ' "Formula/${formula}.rb" || exit 1
+          printf 'formula=%s\nversion=%s\n' "$formula" "$version" >> "$GITHUB_OUTPUT"
 
       - name: Open version bump pull request
         env:
