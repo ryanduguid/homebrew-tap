@@ -10,7 +10,7 @@ use ci_tools::{
     },
 };
 use common::*;
-use std::{cell::RefCell, collections::VecDeque, io, net::SocketAddr};
+use std::{cell::RefCell, collections::VecDeque, io, net::SocketAddr, process::Command};
 use ureq::{
     Body,
     http::Response,
@@ -249,13 +249,36 @@ fn resolved_addresses_must_all_be_public() {
     }
 }
 
+const PROXY_TEST: &str = "the_client_uses_no_proxy_when_the_environment_names_one";
+
+/// ureq reads `ALL_PROXY`, `HTTPS_PROXY` and `HTTP_PROXY` by default, so this
+/// runs itself again in a child process with all 3 set.
 #[test]
-fn the_client_follows_no_redirect_uses_no_proxy_and_times_out() {
+fn the_client_uses_no_proxy_when_the_environment_names_one() {
+    if std::env::var_os("CI_TOOLS_PROXY_CHILD").is_some() {
+        assert!(client_config().proxy().is_none());
+        return;
+    }
+    let proxy = "http://proxy.invalid:3128";
+    let child = Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", PROXY_TEST, "--test-threads=1"])
+        .env("CI_TOOLS_PROXY_CHILD", "1")
+        .env("ALL_PROXY", proxy)
+        .env("HTTPS_PROXY", proxy)
+        .env("HTTP_PROXY", proxy)
+        .output()
+        .expect("child runs");
+    let stdout = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success(), "{stdout}");
+    assert!(stdout.contains("1 passed"), "{stdout}");
+}
+
+#[test]
+fn the_client_follows_no_redirect_and_times_out() {
     let config = client_config();
     assert_eq!(config.max_redirects(), 0);
     assert!(config.https_only());
     assert!(!config.http_status_as_error());
-    assert!(config.proxy().is_none());
     let timeouts = config.timeouts();
     assert_eq!(timeouts.global, Some(REQUEST_TIMEOUT));
     assert_eq!(timeouts.resolve, Some(STEP_TIMEOUT));

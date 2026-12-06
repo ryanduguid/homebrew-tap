@@ -81,7 +81,7 @@ type SplitCase = (
     [&'static str; 3],
 );
 
-const SPLIT_CASES: [SplitCase; 25] = [
+const SPLIT_CASES: [SplitCase; 28] = [
     (true, OK, &[], ["Pass", "Pass", "poured"]),
     (false, OK, &[], ["Pass", "Pass", "unknown"]),
     (
@@ -97,6 +97,15 @@ const SPLIT_CASES: [SplitCase; 25] = [
         ["Pass", "Pass", "source"],
     ),
     (true, OK, &[(SOURCE, OK)], ["Pass", "Pass", "unknown"]),
+    // Neither pour step ran, the poured note failed, or the source note was cancelled.
+    (true, OK, &[(POURED, SKIP)], ["Pass", "Pass", "unknown"]),
+    (true, OK, &[(POURED, FAIL)], ["Pass", "Pass", "unknown"]),
+    (
+        true,
+        OK,
+        &[(POURED, SKIP), (SOURCE, Some("cancelled"))],
+        ["Pass", "Pass", "unknown"],
+    ),
     (true, OK, &[(SOURCE, GONE)], ["Pass", "Pass", "unknown"]),
     (true, OK, &[(POURED, GONE)], ["Pass", "Pass", "unknown"]),
     (true, OK, &[(RECEIPT, GONE)], ["Pass", "Pass", "unknown"]),
@@ -252,7 +261,7 @@ type CombinedCase = (
     [&'static str; 3],
 );
 
-const COMBINED_CASES: [CombinedCase; 11] = [
+const COMBINED_CASES: [CombinedCase; 12] = [
     (true, OK, Some(OK), FULL_LOG, ["Pass", "Pass", "unverified"]),
     (false, OK, Some(OK), FULL_LOG, ["Pass", "Pass", "source"]),
     (
@@ -312,6 +321,8 @@ const COMBINED_CASES: [CombinedCase; 11] = [
         ["Unknown", "Unknown", "not run"],
     ),
     (true, FAIL, None, FULL_LOG, ["Fail", "Fail", "not run"]),
+    // A successful job with other steps but no combined step earns nothing from its log.
+    (true, OK, None, FULL_LOG, ["Unknown", "Unknown", "not run"]),
 ];
 
 fn combined(conclusion: Option<&str>, step: Option<Option<&str>>) -> Job {

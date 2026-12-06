@@ -53,10 +53,42 @@
 //! `select-matrix` output with U+FFFD where Python wrote a `\udcXX` escape.
 //! Such a formula fails later in both versions (brew and the name check refuse
 //! it).
+//!
+//! Live mode (`ci-table` without `--run-json`, and `latest-run-id`) needs the
+//! default `live` feature, which brings in the HTTPS client. The formula test
+//! jobs build with `--no-default-features`.
+//!
+//! # The pull request check
+//!
+//! On a pull request, `ci.yml` runs `ci-table --check --ignore-citation`
+//! against the latest completed run on `main`: the table's rows must match that
+//! run's rendering, and the README's 'Last verified' line need only be a
+//! well-formed citation of a run of this repository on `main`. A merge to `main`
+//! therefore no longer turns every open pull request red until the README is
+//! refreshed. The pull request check verifies none of the citation's facts: its
+//! run number, run ID, date, SHA, event and result go unchecked, so a citation
+//! that is stale, untrue or names a run that does not exist passes there. On
+//! push, schedule and dispatch the workflow looks the cited run up through the
+//! REST API and checks the table's formulae and versions against that run's,
+//! so a citation naming no real run passes the pull request and then fails on
+//! `main` after the merge. Only `ci-table --write` should change the line.
+//!
+//! The pull request check takes its run from `latest-run-id`: the first of the
+//! 10 completed `ci.yml` runs the API lists for `main` that passes the full
+//! provenance check (event, workflow, branch, head repository, `html_url` and
+//! head SHA). When the API reports no run (a new repository: an empty
+//! `workflow_runs` list with `total_count` 0) it prints an empty line and the
+//! workflow checks the table's structure alone. Any other reply without a
+//! qualifying run fails: no `workflow_runs` list, an empty list with another
+//! `total_count`, or listed runs of which none qualifies (for example 10 newer
+//! pull request runs from a fork's branch named `main`), where the Python fell
+//! back to the structure check.
 
 pub mod eval;
 pub mod formula;
+#[cfg(feature = "live")]
 pub mod https;
+#[cfg(feature = "live")]
 pub mod live;
 pub mod matrix;
 pub mod py;
@@ -141,8 +173,11 @@ const TABLE_OPTS: Opts = &[
     ("--write", Arg::Switch),
     ("--check", Arg::Switch),
     ("--check-readme", Arg::Switch),
+    ("--ignore-citation", Arg::Switch),
 ];
 const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
+#[cfg(feature = "live")]
+const LATEST_OPTS: Opts = &[("--repo", Arg::Required), ("--branch", Arg::Required)];
 
 /// The options after the command: each a full flag name followed by its value.
 /// `None` when help was asked for.
@@ -242,14 +277,50 @@ fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> 
     }
     match errors.len() {
         0 => Ok(()),
+        1 => Err(Error::Failed(format!(
+            "{readme}: 1 problem in the CI table"
+        ))),
         count => Err(Error::Failed(format!(
             "{readme}: {count} problems in the CI table"
         ))),
     }
 }
 
+/// `GH_TOKEN`, else `GITHUB_TOKEN`.
+#[cfg(feature = "live")]
+fn api_token() -> Option<String> {
+    let env = |name| std::env::var(name).ok();
+    live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"))
+}
+
+#[cfg(feature = "live")]
+fn latest_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    print_latest_run_id(
+        &https::Client::default(),
+        &values["--repo"],
+        &values["--branch"],
+        api_token().as_deref(),
+        out,
+    )
+}
+
+/// What `latest-run-id` writes to stdout: the latest completed `ci.yml` run's
+/// ID and a newline, or a lone newline when the API reports no run. On failure
+/// it writes nothing.
+#[cfg(feature = "live")]
+pub fn print_latest_run_id(
+    transport: &dyn https::Transport,
+    repo: &str,
+    branch: &str,
+    token: Option<&str>,
+    out: &mut dyn Write,
+) -> Result<(), Error> {
+    print(out, &live::latest_run_id(transport, repo, branch, token)?)
+}
+
 /// The run, its jobs, logs and formulae: from `--run-json`, `--jobs-json`,
 /// `--logs-dir` and `--formula-dir`, or else from the REST API.
+#[cfg_attr(not(feature = "live"), allow(unused_variables))]
 fn load_run(
     values: &Values,
     repo: &str,
@@ -271,17 +342,18 @@ fn load_run(
             let logs_dir = values.get("--logs-dir").map(String::as_str);
             Ok((runs::load_offline(run_json, jobs_json, logs_dir)?, formulas))
         }
-        (None, None) => {
-            let env = |name| std::env::var(name).ok();
-            let token = live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"));
-            live::fetch(
-                &https::Client::default(),
-                repo,
-                run_id,
-                branch,
-                token.as_deref(),
-            )
-        }
+        #[cfg(not(feature = "live"))]
+        (None, None) => Err(Error::Failed(
+            "live mode needs the default `live` feature; pass --run-json and --jobs-json".into(),
+        )),
+        #[cfg(feature = "live")]
+        (None, None) => live::fetch(
+            &https::Client::default(),
+            repo,
+            run_id,
+            branch,
+            api_token().as_deref(),
+        ),
         _ => Err(Error::Usage(
             "--run-json and --jobs-json must be supplied together".into(),
         )),
@@ -300,6 +372,10 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
             "choose one of --write, --check and --check-readme".into(),
         ));
     }
+    let ignore_citation = values.contains_key("--ignore-citation");
+    if ignore_citation && !modes[1] {
+        return Err(Error::Usage("--ignore-citation needs --check".into()));
+    }
     if modes[2] {
         return check_readme(values, get);
     }
@@ -309,10 +385,15 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     );
     let ((run, jobs, logs), formulas) = load_run(values, &repo, &branch)?;
     let rows = table::build_rows(&formulas, &jobs, &logs, run.conclusion.as_deref());
-    let block = table::render(&run, &rows, &repo, &branch)?;
+    let mut block = table::render(&run, &rows, &repo, &branch)?;
+    let readme = get("--readme", "README.md");
+    if ignore_citation {
+        let current = py::read_text(Path::new(&readme))?;
+        block = table::with_readme_citation(&current, &block, &repo, &branch)?;
+    }
     match modes {
-        [true, ..] => update_readme(&get("--readme", "README.md"), &block, true),
-        [_, true, _] => update_readme(&get("--readme", "README.md"), &block, false),
+        [true, ..] => update_readme(&readme, &block, true),
+        [_, true, _] => update_readme(&readme, &block, false),
         _ => print(out, &block),
     }
 }
@@ -349,6 +430,8 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
         "select-matrix" => (MATRIX_OPTS, select_matrix),
         "ci-table" => (TABLE_OPTS, ci_table),
         "cited-run-id" => (CITED_OPTS, cited_run_id),
+        #[cfg(feature = "live")]
+        "latest-run-id" => (LATEST_OPTS, latest_run_id),
         help if HELP.contains(&help) => return help_text(out),
         _ => return Err(Error::Usage(format!("unknown command {command}"))),
     };
@@ -361,6 +444,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
 fn help_text(out: &mut dyn Write) -> Result<(), Error> {
     print(
         out,
-        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id} [--option [value] ...]",
+        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id,latest-run-id} [--option [value] ...]",
     )
 }

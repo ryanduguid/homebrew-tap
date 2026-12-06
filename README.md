@@ -60,7 +60,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #113 (`47627142168`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47627142168) on `2026-12-06T08:17:53Z` (`main` at `2588fe7`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #116 (`47635376347`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47635376347) on `2026-12-06T09:52:02Z` (`main` at `2ec842b`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -75,10 +75,12 @@ Last verified against [`Test Homebrew formulae` run #113 (`47627142168`)](https:
 | `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
+On a pull request, CI compares these rows with the latest completed run on `main` and does not verify the 'Last verified' line, so a citation that is stale, untrue or names a run that does not exist passes there; on pushes to `main`, CI checks that the citation names a real run and that the table lists that run's formulae and versions, so a citation naming no real run fails on `main` after the merge. Change the line only with `ci-table --write`.
+
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh
-cargo build --release --manifest-path tools/ci-tools/Cargo.toml
+(cd tools/ci-tools && cargo build --release --locked)
 tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 

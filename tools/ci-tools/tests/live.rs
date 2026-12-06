@@ -2,10 +2,12 @@
 
 mod common;
 
-use ci_tools::live::{check_names, fetch, headers, token};
+use ci_tools::Error;
+use ci_tools::live::{check_names, fetch, headers, latest_run_id, token};
+use ci_tools::print_latest_run_id;
 use common::live::*;
 use common::*;
-use serde_json::json;
+use serde_json::{Value, json};
 
 #[test]
 fn latest_run_skips_forks_and_follows_log_redirects() {
@@ -75,6 +77,28 @@ fn a_named_run_without_a_token() {
     );
 
     assert_eq!(check_names("ryanduguid/.github", "release/v1.2"), Ok(()));
+}
+
+#[test]
+fn split_jobs_logs_are_not_fetched() {
+    let split = json!({
+        "id": 12, "run_id": RUN_ID, "run_attempt": 1, "name": "test-formulae (macos-latest, ozzit)",
+        "status": "completed", "conclusion": "success", "labels": ["macos-latest"], "steps": []
+    });
+    let jobs = json!({"total_count": 2, "jobs": [job(10, "ubuntu-latest"), split]});
+    let routes = with_formulae(Routes::default())
+        .repo(
+            &format!("actions/runs/{RUN_ID}"),
+            ok(&run_payload(&json!({}))),
+        )
+        .repo(&jobs_path(), ok(&jobs))
+        .repo("actions/jobs/10/logs", reply(200, b"log", &[]));
+    let ((_, jobs, logs), _) = fetch_id(&routes).expect("bundle");
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[&key("ubuntu-latest")].as_deref(), Some("log"));
+    let seen = routes.seen.borrow();
+    assert!(!seen.iter().any(|(url, _)| url.contains("/jobs/12/")));
 }
 
 #[test]
@@ -200,7 +224,10 @@ fn malformed_and_empty_run_lists() {
         .add(&runs_url, reply(200, b"[]", &[]))
         .add(&runs_url, reply(200, b"{", &[]))
         .add(&runs_url, reply(200, b"\xff", &[]))
-        .add(&runs_url, reply(200, b"{}", &[]))
+        .add(
+            &runs_url,
+            ok(&json!({"total_count": 0, "workflow_runs": []})),
+        )
         .add(&runs_url, reply(200, b"{\"workflow_runs\": {}}", &[]))
         .add(&runs_url, ok(&fork_only));
     assert_eq!(
@@ -209,12 +236,131 @@ fn malformed_and_empty_run_lists() {
     );
     assert!(next_failure(&routes).starts_with(&format!("{runs_url}: EOF")));
     assert!(next_failure(&routes).starts_with(&format!("{runs_url}: invalid utf-8")));
-    for _ in 0..3 {
-        assert_eq!(
-            next_failure(&routes),
-            "No completed ci.yml runs found on branch main"
-        );
-    }
+    assert_eq!(
+        next_failure(&routes),
+        "No completed ci.yml runs found on branch main"
+    );
+    assert_eq!(next_failure(&routes), "workflow_runs is not a list");
+    assert_eq!(
+        next_failure(&routes),
+        "None of the 1 completed ci.yml runs listed on branch main qualifies"
+    );
+}
+
+/// The latest-run lookup's result for one reply to the runs request.
+fn latest_for(reply: &Value) -> Result<String, Error> {
+    let routes = Routes::default().add(&runs_url(), ok(reply));
+    latest_run_id(&routes, REPO, "main", None)
+}
+
+/// A qualifying run of this repository's `main` with the given ID.
+fn main_run(id: u64) -> Value {
+    run_payload(
+        &json!({"id": id, "html_url": format!("https://github.com/{REPO}/actions/runs/{id}")}),
+    )
+}
+
+#[test]
+fn the_latest_run_id_is_empty_only_when_the_api_reports_no_run() {
+    // A new repository: the caller falls back to a structure check.
+    let none = json!({"total_count": 0, "workflow_runs": []});
+    assert_eq!(latest_for(&none), Ok(String::new()));
+}
+
+#[test]
+fn a_reply_without_a_run_list_fails() {
+    let missing = "The runs reply has no workflow_runs list";
+    assert_eq!(failure(latest_for(&json!({}))), missing);
+    assert_eq!(
+        failure(latest_for(&json!({"message": "Server Error"}))),
+        missing
+    );
+    assert_eq!(failure(latest_for(&json!({"total_count": 0}))), missing);
+    let not_list = "workflow_runs is not a list";
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": null}))),
+        not_list
+    );
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": "[]"}))),
+        not_list
+    );
+}
+
+#[test]
+fn an_empty_run_list_with_runs_counted_fails() {
+    let empty = |total: Value| {
+        failure(latest_for(
+            &json!({"total_count": total, "workflow_runs": []}),
+        ))
+    };
+    let message = "The runs reply lists no run but gives total_count";
+    assert_eq!(empty(json!(12)), format!("{message} 12"));
+    assert_eq!(empty(json!("0")), format!("{message} \"0\""));
+    assert_eq!(empty(json!(-1)), format!("{message} -1"));
+    assert_eq!(
+        failure(latest_for(&json!({"workflow_runs": []}))),
+        format!("{message} null")
+    );
+}
+
+#[test]
+fn the_newest_qualifying_run_wins() {
+    // The API lists newest first: a newer pull request run is passed over, and
+    // of the 2 qualifying runs the newer is chosen.
+    let newer_pull_request = run_payload(&json!({"id": 9, "event": "pull_request"}));
+    let runs =
+        json!({"total_count": 3, "workflow_runs": [newer_pull_request, main_run(8), main_run(7)]});
+    assert_eq!(latest_for(&runs), Ok("8".to_owned()));
+}
+
+#[test]
+fn the_command_prints_the_id_and_a_newline() {
+    let print = |reply: &Value| {
+        let routes = Routes::default().add(&runs_url(), ok(reply));
+        let mut out = Vec::new();
+        let result = print_latest_run_id(&routes, REPO, "main", None, &mut out);
+        (result, String::from_utf8(out).expect("utf-8"))
+    };
+    let runs = json!({"total_count": 2, "workflow_runs": [main_run(8), main_run(7)]});
+    assert_eq!(print(&runs), (Ok(()), "8\n".to_owned()));
+    let none = json!({"total_count": 0, "workflow_runs": []});
+    assert_eq!(print(&none), (Ok(()), "\n".to_owned()));
+    let (result, out) = print(&json!({}));
+    assert_eq!(failure(result), "The runs reply has no workflow_runs list");
+    assert_eq!(out, "");
+}
+
+#[test]
+fn the_latest_run_id_fails_closed_when_no_listed_run_qualifies() {
+    let runs_url = runs_url();
+    let fork = run_payload(&json!({"id": 5, "head_repository": {"full_name": "other/tap"}}));
+    let pull_request = run_payload(&json!({"id": 6, "event": "pull_request"}));
+    let routes = Routes::default()
+        .add(
+            &runs_url,
+            ok(&json!({"workflow_runs": [fork, pull_request]})),
+        )
+        .add(
+            &runs_url,
+            ok(&json!({"workflow_runs": [fork, run_payload(&json!({}))]})),
+        )
+        .add(&runs_url, ok(&json!({"workflow_runs": null})));
+    let latest = || latest_run_id(&routes, REPO, "main", Some("secret-token"));
+    // Runs listed, none from this repository's main: fail closed.
+    assert_eq!(
+        failure(latest()),
+        "None of the 2 completed ci.yml runs listed on branch main qualifies"
+    );
+    assert_eq!(latest(), Ok(RUN_ID.to_string()));
+    assert_eq!(failure(latest()), "workflow_runs is not a list");
+    assert_eq!(routes.token_sent_to(&runs_url), Some(true));
+    let unused = Routes::default();
+    assert_eq!(
+        failure(latest_run_id(&unused, "bad repo!", "main", None)),
+        "Invalid repository name: bad repo!"
+    );
+    assert!(unused.seen.borrow().is_empty());
 }
 
 #[test]
