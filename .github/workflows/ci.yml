@@ -33,6 +33,12 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Build CI tools
+        working-directory: tools/ci-tools
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          cargo build --locked --release
+
       - name: Select formula matrix
         id: select
         env:
@@ -45,18 +51,18 @@ jobs:
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
             git diff --name-only --no-renames "$BASE_SHA" HEAD -- 'Formula/*.rb' > "$changed_file"
-            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml .github/scripts; then
+            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml .github/scripts tools/ci-tools; then
               ci_changed=false
             else
               ci_changed=true
             fi
-            python3 .github/scripts/ci_workflow_helpers.py select-matrix \
+            tools/ci-tools/target/release/ci-tools select-matrix \
               --formula-dir Formula \
               --changed-paths-file "$changed_file" \
               --ci-changed "$ci_changed" \
               --github-output "$GITHUB_OUTPUT"
           else
-            python3 .github/scripts/ci_workflow_helpers.py select-matrix \
+            tools/ci-tools/target/release/ci-tools select-matrix \
               --formula-dir Formula \
               --ci-changed true \
               --github-output "$GITHUB_OUTPUT"
@@ -159,6 +165,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      # Before Homebrew joins PATH, so the pinned rustup toolchain builds it.
+      - name: Build CI tools
+        working-directory: tools/ci-tools
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          cargo build --locked --release
+
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
         run: |
@@ -251,7 +264,7 @@ jobs:
         run: |
           # Record install receipt
           cellar="${HOMEBREW_CELLAR:-$(brew --cellar)}"
-          python3 .github/scripts/ci_workflow_helpers.py verify-receipt \
+          tools/ci-tools/target/release/ci-tools verify-receipt \
             --cellar "$cellar" \
             --formula "$FORMULA" \
             --formula-file "Formula/${FORMULA}.rb" \

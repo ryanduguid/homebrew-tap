@@ -1,0 +1,22 @@
+[package]
+name = "ci-tools"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.100"
+description = "Helpers the tap's workflows run"
+license = "Apache-2.0"
+repository = "https://github.com/ryanduguid/homebrew-tap"
+publish = false
+
+[dependencies]
+# Formula, receipt and argument patterns keep Python's `re` semantics (Unicode
+# classes, multiline anchors), which a hand-written matcher would only approximate.
+regex = "1"
+# INSTALL_RECEIPT.json is arbitrary JSON.
+serde_json = "1"
+
+[dev-dependencies]
+tempfile = "3"
+
+# Not a member of any parent workspace.
+[workspace]

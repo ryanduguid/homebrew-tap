@@ -13,3 +13,14 @@ updates:
           - "*"
     ignore:
       - dependency-name: "ryanduguid/release-policy/.github/workflows/*"
+  - package-ecosystem: "cargo"
+    directory: "/tools/ci-tools"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    groups:
+      ci-tools:
+        patterns:
+          - "*"

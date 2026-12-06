@@ -73,9 +73,44 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  ci-tools:
+    name: Test ci-tools (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/ci-tools
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        run: rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy,llvm-tools
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - if: runner.os == 'macOS'
+        run: cargo test --locked
+      - if: runner.os == 'Linux'
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-llvm-cov@0.9.1
+      - if: runner.os == 'Linux'
+        run: cargo llvm-cov --locked --fail-under-lines 100 --lcov --output-path "$RUNNER_TEMP/coverage-ci-tools.lcov"
+      - if: runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-tools-coverage
+          path: ${{ runner.temp }}/coverage-ci-tools.lcov
+          if-no-files-found: error
+          retention-days: 1
+
   codecov:
     name: Upload formula coverage to Codecov
-    needs: [measure, measure-scripts]
+    needs: [measure, measure-scripts, ci-tools]
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -96,5 +131,15 @@ jobs:
         with:
           use_oidc: true
           files: coverage-formulae.lcov,coverage-scripts.lcov
+          disable_search: true
+          fail_ci_if_error: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-tools-coverage
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: true
+          files: coverage-ci-tools.lcov
+          flags: ci-tools
           disable_search: true
           fail_ci_if_error: true
