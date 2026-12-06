@@ -54,6 +54,10 @@
 //! Such a formula fails later in both versions (brew and the name check refuse
 //! it).
 //!
+//! Live mode (`ci-table` without `--run-json`, and `latest-run-id`) needs the
+//! default `live` feature, which brings in the HTTPS client. The formula test
+//! jobs build with `--no-default-features`.
+//!
 //! # The pull request check
 //!
 //! On a pull request, `ci.yml` runs `ci-table --check --ignore-citation`
@@ -77,7 +81,9 @@
 
 pub mod eval;
 pub mod formula;
+#[cfg(feature = "live")]
 pub mod https;
+#[cfg(feature = "live")]
 pub mod live;
 pub mod matrix;
 pub mod py;
@@ -165,6 +171,7 @@ const TABLE_OPTS: Opts = &[
     ("--ignore-citation", Arg::Switch),
 ];
 const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
+#[cfg(feature = "live")]
 const LATEST_OPTS: Opts = &[("--repo", Arg::Required), ("--branch", Arg::Required)];
 
 /// The options after the command: each a full flag name followed by its value.
@@ -272,6 +279,7 @@ fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> 
 }
 
 /// `GH_TOKEN`, else `GITHUB_TOKEN`.
+#[cfg(feature = "live")]
 fn api_token() -> Option<String> {
     let env = |name| std::env::var(name).ok();
     live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"))
@@ -279,6 +287,7 @@ fn api_token() -> Option<String> {
 
 /// Print the latest completed `ci.yml` run on the branch, or an empty line when
 /// there is none; fail when runs are listed but none qualifies.
+#[cfg(feature = "live")]
 fn latest_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     let id = live::latest_run_id(
         &https::Client::default(),
@@ -291,6 +300,7 @@ fn latest_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
 
 /// The run, its jobs, logs and formulae: from `--run-json`, `--jobs-json`,
 /// `--logs-dir` and `--formula-dir`, or else from the REST API.
+#[cfg_attr(not(feature = "live"), allow(unused_variables))]
 fn load_run(
     values: &Values,
     repo: &str,
@@ -312,6 +322,11 @@ fn load_run(
             let logs_dir = values.get("--logs-dir").map(String::as_str);
             Ok((runs::load_offline(run_json, jobs_json, logs_dir)?, formulas))
         }
+        #[cfg(not(feature = "live"))]
+        (None, None) => Err(Error::Failed(
+            "live mode needs the default `live` feature; pass --run-json and --jobs-json".into(),
+        )),
+        #[cfg(feature = "live")]
         (None, None) => live::fetch(
             &https::Client::default(),
             repo,
@@ -395,6 +410,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
         "select-matrix" => (MATRIX_OPTS, select_matrix),
         "ci-table" => (TABLE_OPTS, ci_table),
         "cited-run-id" => (CITED_OPTS, cited_run_id),
+        #[cfg(feature = "live")]
         "latest-run-id" => (LATEST_OPTS, latest_run_id),
         help if HELP.contains(&help) => return help_text(out),
         _ => return Err(Error::Usage(format!("unknown command {command}"))),

@@ -126,12 +126,13 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      # Before Homebrew joins PATH, so the pinned rustup toolchain builds it.
+      # Before Homebrew joins PATH, so the pinned rustup toolchain builds it. These jobs
+      # run only verify-receipt, so they build without the live mode's HTTPS client.
       - name: Build CI tools
         working-directory: tools/ci-tools
         run: |
           rustup toolchain install 1.100 --profile minimal
-          cargo build --locked --release
+          cargo build --locked --release --no-default-features
 
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
