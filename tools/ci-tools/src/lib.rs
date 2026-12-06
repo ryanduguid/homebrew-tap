@@ -187,38 +187,22 @@ fn parse_options(
             print_help(out, prog, opts)?;
             return Ok(None);
         }
-        let value = match arg.split_once('=') {
-            Some((_, value)) => value.to_owned(),
-            None => match rest.as_slice().first() {
-                Some(value) if !is_option(value, &flags) => {
-                    rest.next();
-                    value.clone()
-                }
-                _ => {
-                    return Err(usage(
-                        prog,
-                        format!("argument {flag}: expected one argument"),
-                    ));
-                }
-            },
-        };
+        let value = option_value(prog, flag, arg, &mut rest, &flags)?;
         let spec = opts
             .iter()
             .find(|opt| opt.flag == flag)
             .expect("flag comes from opts");
         if !spec.choices.is_empty() && !spec.choices.contains(&value.as_str()) {
-            let choices: Vec<String> = spec.choices.iter().map(|c| py::repr(c)).collect();
-            return Err(usage(
-                prog,
-                format!(
-                    "argument {flag}: invalid choice: {} (choose from {})",
-                    py::repr(&value),
-                    choices.join(", ")
-                ),
-            ));
+            return Err(invalid_choice(prog, flag, &value, spec.choices));
         }
         values.insert(flag, value);
     }
+    require(prog, opts, &values)?;
+    Ok(Some(values))
+}
+
+/// argparse's error for required options left out.
+fn require(prog: &str, opts: &[Opt], values: &Values) -> Result<(), Error> {
     let missing: Vec<&str> = opts
         .iter()
         .filter(|opt| opt.required && !values.contains_key(opt.flag))
@@ -233,7 +217,43 @@ fn parse_options(
             ),
         ));
     }
-    Ok(Some(values))
+    Ok(())
+}
+
+/// The value of `flag`: inline after `=`, else the next argument unless it is an option.
+fn option_value(
+    prog: &str,
+    flag: &str,
+    arg: &str,
+    rest: &mut std::slice::Iter<'_, String>,
+    flags: &[&'static str],
+) -> Result<String, Error> {
+    if let Some((_, value)) = arg.split_once('=') {
+        return Ok(value.to_owned());
+    }
+    match rest.as_slice().first() {
+        Some(value) if !is_option(value, flags) => {
+            rest.next();
+            Ok(value.clone())
+        }
+        _ => Err(usage(
+            prog,
+            format!("argument {flag}: expected one argument"),
+        )),
+    }
+}
+
+/// argparse's error for a value outside `choices`.
+fn invalid_choice(prog: &str, argument: &str, value: &str, choices: &[&str]) -> Error {
+    let choices: Vec<String> = choices.iter().map(|c| py::repr(c)).collect();
+    usage(
+        prog,
+        format!(
+            "argument {argument}: invalid choice: {} (choose from {})",
+            py::repr(value),
+            choices.join(", ")
+        ),
+    )
 }
 
 fn print_help(out: &mut dyn Write, prog: &str, opts: &[Opt]) -> Result<(), Error> {
@@ -322,17 +342,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
     let (opts, handler): Command = match command.as_str() {
         "verify-receipt" => (&RECEIPT_OPTS, verify_receipt),
         "select-matrix" => (&MATRIX_OPTS, select_matrix),
-        _ => {
-            let choices: Vec<String> = COMMANDS.iter().map(|c| py::repr(c)).collect();
-            return Err(usage(
-                PROG,
-                format!(
-                    "argument command: invalid choice: {} (choose from {})",
-                    py::repr(command),
-                    choices.join(", ")
-                ),
-            ));
-        }
+        _ => return Err(invalid_choice(PROG, "command", command, &COMMANDS)),
     };
     let prog = format!("{PROG} {command}");
     let Some(values) = parse_options(&prog, opts, rest.as_slice(), &mut extras, out)? else {

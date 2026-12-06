@@ -104,8 +104,12 @@ fn verify_receipt_rejects_symlinks() {
         ))
         .starts_with("Expected non-symlink version directory: ")
     );
+}
 
-    let sym_rcpt = root.join("SymRcpt");
+#[test]
+fn verify_receipt_rejects_a_symlinked_receipt() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let sym_rcpt = tmp.path().join("SymRcpt");
     let (c_sym, _) = default_tree(&sym_rcpt);
     let rcpt_file = c_sym.join("ozzit/3.8.0/INSTALL_RECEIPT.json");
     let other_json = sym_rcpt.join("other.json");
@@ -162,6 +166,30 @@ fn verify_receipt_rejects_missing_and_mismatched_kegs() {
     assert!(!root.join("unused").exists());
 }
 
+const SOURCE_CASES: [(&str, &str); 6] = [
+    ("\"not-a-dict\"", "Receipt tap mismatch for ozzit"),
+    (
+        r#"{"tap": "homebrew/core", "path": "/x/ozzit.rb", "versions": {"stable": "3.8.0"}}"#,
+        "Receipt tap mismatch for ozzit",
+    ),
+    (
+        r#"{"tap": "ryanduguid/tap", "path": 123, "versions": {"stable": "3.8.0"}}"#,
+        "Receipt source path mismatch for ozzit: 123",
+    ),
+    (
+        r#"{"tap": "ryanduguid/tap", "path": "/x/other.rb", "versions": {"stable": "3.8.0"}}"#,
+        "Receipt source path mismatch for ozzit: '/x/other.rb'",
+    ),
+    (
+        r#"{"tap": "ryanduguid/tap", "path": "/x/ozzit.rb", "versions": null}"#,
+        "Receipt version mismatch for ozzit",
+    ),
+    (
+        r#"{"tap": "ryanduguid/tap", "path": "/x/ozzit.rb", "versions": {"stable": "3.9.0"}}"#,
+        "Receipt version mismatch for ozzit",
+    ),
+];
+
 #[test]
 fn verify_receipt_rejects_corrupt_json_and_source_claims() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -188,30 +216,7 @@ fn verify_receipt_rejects_corrupt_json_and_source_claims() {
             .ends_with(": 'yes'")
     );
 
-    let cases = [
-        ("\"not-a-dict\"", "Receipt tap mismatch for ozzit"),
-        (
-            r#"{"tap": "homebrew/core", "path": "/x/ozzit.rb", "versions": {"stable": "3.8.0"}}"#,
-            "Receipt tap mismatch for ozzit",
-        ),
-        (
-            r#"{"tap": "ryanduguid/tap", "path": 123, "versions": {"stable": "3.8.0"}}"#,
-            "Receipt source path mismatch for ozzit: 123",
-        ),
-        (
-            r#"{"tap": "ryanduguid/tap", "path": "/x/other.rb", "versions": {"stable": "3.8.0"}}"#,
-            "Receipt source path mismatch for ozzit: '/x/other.rb'",
-        ),
-        (
-            r#"{"tap": "ryanduguid/tap", "path": "/x/ozzit.rb", "versions": null}"#,
-            "Receipt version mismatch for ozzit",
-        ),
-        (
-            r#"{"tap": "ryanduguid/tap", "path": "/x/ozzit.rb", "versions": {"stable": "3.9.0"}}"#,
-            "Receipt version mismatch for ozzit",
-        ),
-    ];
-    for (idx, (source, expected)) in cases.iter().enumerate() {
+    for (idx, (source, expected)) in SOURCE_CASES.iter().enumerate() {
         let (c_case, _) = receipt_tree(
             &root.join(format!("c{idx}")),
             "ozzit",

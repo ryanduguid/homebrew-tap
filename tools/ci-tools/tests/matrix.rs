@@ -10,10 +10,8 @@ fn select(fdir: &Path, changed: &[&str], ci_changed: bool) -> Vec<String> {
     matrix::select(fdir, changed, ci_changed).expect("selects")
 }
 
-#[test]
-fn select_formulae_handles_deletes_renames_cycles_and_cli() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let root = tmp.path();
+/// The Python test's formula tree: a deleted base, a cycle and a rename.
+fn sample_tree(root: &Path) -> std::path::PathBuf {
     let fdir = root.join("Formula");
     fs::create_dir(&fdir).expect("mkdir");
     fs::write(
@@ -30,6 +28,13 @@ fn select_formulae_handles_deletes_renames_cycles_and_cli() {
     )
     .expect("write");
 
+    fdir
+}
+
+#[test]
+fn select_formulae_handles_deletes_renames_cycles() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let fdir = sample_tree(tmp.path());
     assert_eq!(
         select(
             &fdir,
@@ -50,7 +55,13 @@ fn select_formulae_handles_deletes_renames_cycles_and_cli() {
         select(&fdir, &[], true),
         ["consumer", "ext-a", "ext-b", "new-name", "unrelated"]
     );
+}
 
+#[test]
+fn select_matrix_cli_writes_outputs() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    let fdir = sample_tree(root);
     let changed = root.join("changed.txt");
     fs::write(&changed, "").expect("write");
     let out_empty = root.join("out_empty");

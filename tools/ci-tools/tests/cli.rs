@@ -69,85 +69,86 @@ fn errors_exit_one_and_usage_errors_exit_two() {
     );
 }
 
+const ARGPARSE_ERRORS: [(&[&str], &str); 11] = [
+    (
+        &["nope"],
+        "argument command: invalid choice: 'nope' (choose from 'verify-receipt', 'select-matrix')",
+    ),
+    (
+        &[
+            "--x",
+            "select-matrix",
+            "--formula-dir",
+            "F",
+            "--ci-changed",
+            "true",
+            "--github-output",
+            "o",
+            "extra",
+        ],
+        "unrecognized arguments: --x extra",
+    ),
+    (
+        &["--", "select-matrix"],
+        "argument command: invalid choice: '--' (choose from 'verify-receipt', 'select-matrix')",
+    ),
+    (
+        &["select-matrix", "--formula-dir"],
+        "argument --formula-dir: expected one argument",
+    ),
+    (
+        &["select-matrix", "--formula-dir", "--ci-changed", "true"],
+        "argument --formula-dir: expected one argument",
+    ),
+    (
+        &["select-matrix", "--ci-changed", "maybe"],
+        "argument --ci-changed: invalid choice: 'maybe' (choose from 'true', 'false')",
+    ),
+    (
+        &["select-matrix", "--ci-changed", "true"],
+        "the following arguments are required: --formula-dir, --github-output",
+    ),
+    (
+        &["verify-receipt", "--form", "x"],
+        "ambiguous option: --form could match --formula, --formula-file",
+    ),
+    (
+        &["verify-receipt", "--form=x"],
+        "ambiguous option: --form=x could match --formula, --formula-file",
+    ),
+    (
+        &[
+            "select-matrix",
+            "--bogus",
+            "--formula-dir",
+            "F",
+            "--ci-changed",
+            "true",
+            "--github-output",
+            "o",
+            "--",
+            "--x",
+        ],
+        "unrecognized arguments: --bogus -- --x",
+    ),
+    (
+        &[
+            "select-matrix",
+            "--formula-dir",
+            "F",
+            "--ci-changed",
+            "true",
+            "--github-output",
+            "o",
+            "-",
+        ],
+        "unrecognized arguments: -",
+    ),
+];
+
 #[test]
 fn argparse_errors() {
-    let cases: [(&[&str], &str); 11] = [
-        (
-            &["nope"],
-            "argument command: invalid choice: 'nope' (choose from 'verify-receipt', 'select-matrix')",
-        ),
-        (
-            &[
-                "--x",
-                "select-matrix",
-                "--formula-dir",
-                "F",
-                "--ci-changed",
-                "true",
-                "--github-output",
-                "o",
-                "extra",
-            ],
-            "unrecognized arguments: --x extra",
-        ),
-        (
-            &["--", "select-matrix"],
-            "argument command: invalid choice: '--' (choose from 'verify-receipt', 'select-matrix')",
-        ),
-        (
-            &["select-matrix", "--formula-dir"],
-            "argument --formula-dir: expected one argument",
-        ),
-        (
-            &["select-matrix", "--formula-dir", "--ci-changed", "true"],
-            "argument --formula-dir: expected one argument",
-        ),
-        (
-            &["select-matrix", "--ci-changed", "maybe"],
-            "argument --ci-changed: invalid choice: 'maybe' (choose from 'true', 'false')",
-        ),
-        (
-            &["select-matrix", "--ci-changed", "true"],
-            "the following arguments are required: --formula-dir, --github-output",
-        ),
-        (
-            &["verify-receipt", "--form", "x"],
-            "ambiguous option: --form could match --formula, --formula-file",
-        ),
-        (
-            &["verify-receipt", "--form=x"],
-            "ambiguous option: --form=x could match --formula, --formula-file",
-        ),
-        (
-            &[
-                "select-matrix",
-                "--bogus",
-                "--formula-dir",
-                "F",
-                "--ci-changed",
-                "true",
-                "--github-output",
-                "o",
-                "--",
-                "--x",
-            ],
-            "unrecognized arguments: --bogus -- --x",
-        ),
-        (
-            &[
-                "select-matrix",
-                "--formula-dir",
-                "F",
-                "--ci-changed",
-                "true",
-                "--github-output",
-                "o",
-                "-",
-            ],
-            "unrecognized arguments: -",
-        ),
-    ];
-    for (args, expected) in cases {
+    for (args, expected) in ARGPARSE_ERRORS {
         assert_eq!(usage_error(run(args).0), expected, "{args:?}");
     }
 }
@@ -249,7 +250,13 @@ fn command_failures_propagate() {
         s(&out),
     ]);
     assert!(result.is_err_and(|error| error.to_string().starts_with("IsADirectoryError")));
+}
 
+#[test]
+fn receipt_failures_write_no_output() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    let out = root.join("out");
     let (cellar, ffile) = default_tree(&root.join("keg"));
     fs::write(cellar.join("ozzit/3.8.0/INSTALL_RECEIPT.json"), "[]").expect("write");
     let (result, _) = run(&[
