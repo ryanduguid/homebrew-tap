@@ -1,0 +1,163 @@
+//! Formula parsing, ported from `FormulaParsingTests` in `test_ci_log_eval.py`
+//! (the name and version cases; bottle tags stay with the Python until phase 2).
+
+mod common;
+
+use ci_tools::{
+    Error,
+    formula::{self, Formula, parse_text, version_from_url},
+};
+use common::*;
+use std::{fs, path::Path};
+
+fn version(text: &str) -> String {
+    parse_text("demo", text, "<formula>")
+        .expect("parses")
+        .version
+}
+
+#[test]
+fn loads_real_repository_formulas() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Formula");
+    let mut names: Vec<String> = fs::read_dir(&dir)
+        .expect("Formula directory")
+        .map(|entry| entry.expect("entry").path())
+        .filter(|path| path.extension().is_some_and(|ext| ext == "rb"))
+        .map(|path| {
+            let spec = formula::parse(s(&path)).expect("parses");
+            assert!(
+                spec.version.split('.').count() == 3
+                    && spec
+                        .version
+                        .split('.')
+                        .all(|part| part.chars().all(|c| c.is_ascii_digit())),
+                "{spec:?}"
+            );
+            spec.name
+        })
+        .collect();
+    names.sort();
+    assert_eq!(
+        names,
+        [
+            "aus-accounting-mcp",
+            "australian-tax-calculators",
+            "monthly-close-control-plane",
+            "ozzit",
+            "release-policy",
+            "review-ready-gate",
+            "solomons-sword",
+            "tax-radar-au",
+            "the-exchequer-tally",
+        ]
+    );
+}
+
+#[test]
+fn explicit_version_and_archive_variants() {
+    assert_eq!(
+        version(
+            "class Explicit < Formula\n  version \"2.1.0\"\n  url \"https://example.com/no-ver.tar.gz\"\nend\n"
+        ),
+        "2.1.0"
+    );
+    assert_eq!(
+        version("  url \"https://example.com/tool-1.2.3-rc1.zip?raw=1\"\n"),
+        "1.2.3-rc1"
+    );
+    assert_eq!(
+        version("  url \"https://example.com/tool-1.2.3-rc.1.tar.gz\"\n"),
+        "1.2.3-rc.1"
+    );
+    assert_eq!(
+        version(
+            "  url \"https://example.com/tool-1.5.0.tar.gz\"\n  resource \"dep\" do\n    version \"9.9.9\"\n  end\n"
+        ),
+        "1.5.0"
+    );
+    assert_eq!(
+        version("  url \"https://example.com/tool-2.0.0\"\n"),
+        "2.0.0"
+    );
+    assert_eq!(
+        version("  url \"https://example.com/tool_v3.0.0.tgz#frag\"\n"),
+        "3.0.0"
+    );
+    assert_eq!(
+        version("  url \"https://example.com/a/tool-4.0.0;type=a\"\n"),
+        "4.0.0"
+    );
+}
+
+#[test]
+fn invalid_formulas_raise() {
+    assert_eq!(
+        value_error(parse_text(
+            "bad",
+            "class Bad < Formula\nend\n",
+            "Formula/bad.rb"
+        )),
+        "Formula/bad.rb: missing both version and url declarations"
+    );
+    assert_eq!(
+        value_error(version_from_url("https://example.com/archive.tar.gz")),
+        "Could not extract version from formula URL: https://example.com/archive.tar.gz"
+    );
+    assert!(version_from_url("https://example.com/tool-1.2.3-a-b.tar.gz").is_err());
+    assert!(version_from_url("https://example.com/tool-1.2.3-rc..1.tar.gz").is_err());
+    assert_eq!(
+        value_error(parse_text(
+            "bad[1]",
+            "  url \"https://example.com/tool-1.2.3.tar.gz\"\n",
+            "x"
+        )),
+        "Unsafe formula name: 'bad[1]'"
+    );
+    for bad in [
+        "1.0.0[evil](https://x)",
+        "1.0.0<x>",
+        "1.0.0\u{85}",
+        "1.0.0\u{2028}",
+    ] {
+        let text =
+            format!("  version \"{bad}\"\n  url \"https://example.com/tool-1.0.0.tar.gz\"\n");
+        assert!(
+            value_error(parse_text("demo", &text, "x"))
+                .starts_with("Unsafe formula version for demo: "),
+            "{bad:?}"
+        );
+    }
+    assert_eq!(
+        value_error(version_from_url("https://[::1/tool-1.0.0.tar.gz")),
+        "Invalid IPv6 URL"
+    );
+}
+
+#[test]
+fn parse_reads_files_with_universal_newlines() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let path = tmp.path().join("crlf.rb");
+    fs::write(
+        &path,
+        "class Crlf < Formula\r\n  url \"https://e.com/crlf-1.0.0.tar.gz\"\r\nend\r\n",
+    )
+    .expect("write");
+    assert_eq!(
+        formula::parse(s(&path)),
+        Ok(Formula {
+            name: "crlf".into(),
+            version: "1.0.0".into()
+        })
+    );
+    let missing = tmp.path().join("missing.rb");
+    match formula::parse(s(&missing)) {
+        Err(Error::Io(message)) => assert_eq!(
+            message,
+            format!(
+                "FileNotFoundError: [Errno 2] No such file or directory: '{}'",
+                missing.display()
+            )
+        ),
+        other => panic!("expected FileNotFoundError, got {other:?}"),
+    }
+}
