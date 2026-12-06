@@ -4,6 +4,7 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 
 ## 2026-12-06
 
+- Updated `release-policy` to 0.9.0.
 - Updated `release-policy` to 0.8.0.
 
 ## 2026-12-05
