@@ -329,7 +329,8 @@ pub fn latest_run_id(
 }
 
 /// `fetch_live_run_bundle`: the run (`run_id`, or the latest completed
-/// `ci.yml` run on `branch`), its jobs, their logs and its formulae.
+/// `ci.yml` run on `branch`), its jobs, the logs of its legacy combined jobs
+/// and its formulae.
 pub fn fetch(
     transport: &dyn Transport,
     repo: &str,
@@ -361,7 +362,8 @@ pub fn fetch(
         })?,
     };
     let jobs = api.jobs(&run)?;
-    let mut by_id: Vec<_> = jobs.iter().collect();
+    // The table reads a log only for a legacy combined job, so split jobs' logs are not fetched.
+    let mut by_id: Vec<_> = jobs.iter().filter(|(_, job)| !job.is_split()).collect();
     by_id.sort_by_key(|(_, job)| job.id);
     let mut logs = HashMap::new();
     for (key, job) in by_id {

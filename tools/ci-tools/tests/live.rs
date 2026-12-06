@@ -78,6 +78,28 @@ fn a_named_run_without_a_token() {
 }
 
 #[test]
+fn split_jobs_logs_are_not_fetched() {
+    let split = json!({
+        "id": 12, "run_id": RUN_ID, "run_attempt": 1, "name": "test-formulae (macos-latest, ozzit)",
+        "status": "completed", "conclusion": "success", "labels": ["macos-latest"], "steps": []
+    });
+    let jobs = json!({"total_count": 2, "jobs": [job(10, "ubuntu-latest"), split]});
+    let routes = with_formulae(Routes::default())
+        .repo(
+            &format!("actions/runs/{RUN_ID}"),
+            ok(&run_payload(&json!({}))),
+        )
+        .repo(&jobs_path(), ok(&jobs))
+        .repo("actions/jobs/10/logs", reply(200, b"log", &[]));
+    let ((_, jobs, logs), _) = fetch_id(&routes).expect("bundle");
+    assert_eq!(jobs.len(), 2);
+    assert_eq!(logs.len(), 1);
+    assert_eq!(logs[&key("ubuntu-latest")].as_deref(), Some("log"));
+    let seen = routes.seen.borrow();
+    assert!(!seen.iter().any(|(url, _)| url.contains("/jobs/12/")));
+}
+
+#[test]
 fn token_choice() {
     let some = |text: &str| Some(text.to_owned());
     assert_eq!(token(some("a"), some("b")), some("a"));
