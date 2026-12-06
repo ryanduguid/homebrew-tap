@@ -60,7 +60,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #101 (`47613201757`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47613201757) on `2026-12-06T05:27:56Z` (`main` at `6a5dc3a`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #116 (`47635376347`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47635376347) on `2026-12-06T09:52:02Z` (`main` at `2ec842b`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -68,17 +68,20 @@ Last verified against [`Test Homebrew formulae` run #101 (`47613201757`)](https:
 | `australian-tax-calculators` | 2.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.11.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.8.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `release-policy` | 0.9.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `tax-radar-au` | 0.11.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
+On a pull request, CI compares these rows with the latest completed run on `main` and does not verify the 'Last verified' line, so a citation that is stale, untrue or names a run that does not exist passes there; on pushes to `main`, CI checks that the citation names a real run and that the table lists that run's formulae and versions, so a citation naming no real run fails on `main` after the merge. Change the line only with `ci-table --write`.
+
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh
-python3 .github/scripts/render_ci_table.py --repo ryanduguid/homebrew-tap --write
+(cd tools/ci-tools && cargo build --release --locked)
+tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).

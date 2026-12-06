@@ -1,4 +1,4 @@
-//! Formula name and version, as `ci_log_eval.parse_formula` reads them.
+//! Formula name, version and bottle tags, as `ci_log_eval.parse_formula` reads them.
 
 use crate::{Error, py};
 use regex::Regex;
@@ -15,13 +15,20 @@ static SAFE_NAME_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9_-]{0,63}\z").expect("valid pattern"));
 static SAFE_VERSION_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9._+-]{0,63}\z").expect("valid pattern"));
+static BOTTLE_SHA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"\A[\s\x1c-\x1f]*sha256[\s\x1c-\x1f]+(?:cellar:[\s\x1c-\x1f]+:\w+,[\s\x1c-\x1f]+)?([a-z0-9_]+):[\s\x1c-\x1f]+"[0-9a-f]{64}""#,
+    )
+    .expect("valid pattern")
+});
 const ARCHIVE_SUFFIXES: [&str; 5] = [".tar.gz", ".tar.xz", ".tar.bz2", ".tgz", ".zip"];
 
-/// A formula's name and version.
+/// A formula's name, version and declared bottle tags.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Formula {
     pub name: String,
     pub version: String,
+    pub bottles: Vec<String>,
 }
 
 /// Reject a name or version outside the safe character sets.
@@ -79,6 +86,21 @@ pub fn version_from_url(url: &str) -> Result<String, Error> {
     )))
 }
 
+/// The `sha256` tags in the first `bottle do ... end` block, first seen first.
+fn bottle_tags(text: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut lines = py::splitlines(text).into_iter();
+    lines.find(|line| py::strip(line) == "bottle do");
+    for line in lines.take_while(|line| py::strip(line) != "end") {
+        if let Some(found) = BOTTLE_SHA_RE.captures(line)
+            && !tags.iter().any(|tag| *tag == found[1])
+        {
+            tags.push(found[1].to_owned());
+        }
+    }
+    tags
+}
+
 /// Parse a formula's version from its Ruby text; `source` names it in errors.
 pub fn parse_text(name: &str, text: &str, source: &str) -> Result<Formula, Error> {
     let version = match VERSION_RE.captures(text) {
@@ -96,6 +118,7 @@ pub fn parse_text(name: &str, text: &str, source: &str) -> Result<Formula, Error
     Ok(Formula {
         name: name.to_owned(),
         version,
+        bottles: bottle_tags(text),
     })
 }
 
@@ -103,4 +126,20 @@ pub fn parse_text(name: &str, text: &str, source: &str) -> Result<Formula, Error
 pub fn parse(path: &str) -> Result<Formula, Error> {
     let text = py::read_text(Path::new(path))?;
     parse_text(py::stem(path), &text, path)
+}
+
+/// Every `*.rb` in `dir`, sorted by stem, as `ci_log_eval.load_formulas`.
+pub fn load_dir(dir: &str) -> Result<Vec<Formula>, Error> {
+    let mut paths: Vec<String> = std::fs::read_dir(dir)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path().to_string_lossy().into_owned())
+        .filter(|path| path.ends_with(".rb"))
+        .collect();
+    if paths.is_empty() {
+        return Err(Error::Failed(format!("No formula files found in {dir}")));
+    }
+    paths.sort_by(|a, b| py::stem(a).cmp(py::stem(b)));
+    paths.iter().map(|path| parse(path)).collect()
 }

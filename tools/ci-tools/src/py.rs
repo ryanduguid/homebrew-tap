@@ -5,7 +5,7 @@ use crate::Error;
 use std::{fs, io, path::Path};
 
 /// `str.isspace()` for one character.
-fn is_space(c: char) -> bool {
+pub fn is_space(c: char) -> bool {
     c.is_whitespace() || ('\x1c'..='\x1f').contains(&c)
 }
 
@@ -172,4 +172,12 @@ pub fn urlparse_path(url: &str) -> Result<String, Error> {
         }
     }
     Ok(rest.to_owned())
+}
+
+/// `path.read_text(encoding="utf-8", errors="replace")`, universal newlines included.
+pub fn read_text_lossy(path: &Path) -> Result<String, Error> {
+    let bytes = fs::read(path).map_err(|error| io_error(&error, &path.display().to_string()))?;
+    Ok(String::from_utf8_lossy(&bytes)
+        .replace("\r\n", "\n")
+        .replace('\r', "\n"))
 }
