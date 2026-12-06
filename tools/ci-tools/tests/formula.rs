@@ -124,6 +124,10 @@ fn invalid_formulas_raise() {
             "{bad:?}"
         );
     }
+}
+
+#[test]
+fn bracketed_and_non_ascii_hosts_are_refused() {
     assert_eq!(
         failure(version_from_url("https://[::1/tool-1.0.0.tar.gz")),
         "unsupported URL host: [::1"
