@@ -2,7 +2,7 @@
 
 mod common;
 
-use ci_tools::{formula, table};
+use ci_tools::{formula, runs, table};
 use common::*;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -159,6 +159,43 @@ fn renders_legacy_combined_runs() {
         ),
         "{printed}"
     );
+}
+
+#[test]
+fn unsafe_rows_are_refused() {
+    let run = runs::parse_run(&run_value()).expect("run");
+    let good = [
+        "alpha",
+        "1.0",
+        "Pass",
+        "Pass",
+        "`arm64_tahoe` (poured in CI)",
+    ];
+    let render = |(cell, value): (usize, &str)| {
+        let mut row = good.map(String::from);
+        row[cell] = value.to_owned();
+        table::render(&run, &[row], "ryanduguid/homebrew-tap", "main")
+    };
+    assert!(render((1, "1.0")).is_ok());
+    for (change, message) in [
+        ((0, "Alpha"), "Unsafe formula name: \"Alpha\""),
+        (
+            (1, "1.0.0|evil"),
+            "Unsafe formula version for alpha: \"1.0.0|evil\"",
+        ),
+        (
+            (1, "1.0<!-- tested-in-ci:end -->"),
+            "Unsafe formula version for alpha: \"1.0<!-- tested-in-ci:end -->\"",
+        ),
+        ((2, ""), "row.audit must not be empty"),
+        ((2, "`Pass`"), "Unsafe characters in row.audit"),
+        ((3, "Pass\u{2028}"), "Unsafe characters in row.test"),
+        ((3, "`Pass`"), "Unsafe characters in row.test"),
+        ((4, ""), "row.bottle must not be empty"),
+        ((4, "[x](y)"), "Unsafe characters in row.bottle"),
+    ] {
+        assert_eq!(failure(render(change)), message, "{change:?}");
+    }
 }
 
 #[test]
