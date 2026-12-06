@@ -1,4 +1,4 @@
-//! Workflow run and job metadata, ported from `github_runs` (offline mode).
+//! Workflow run and job metadata, ported from `github_runs` (offline mode; `live` has the rest).
 
 use crate::{
     Error,
@@ -22,7 +22,7 @@ static JOB_NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\Atest-formulae \((ubuntu-latest|macos-latest)(?:, ([a-z0-9-]+))?\)\n?\z")
         .expect("valid pattern")
 });
-static COMMIT_SHA_RE: LazyLock<Regex> =
+pub(crate) static COMMIT_SHA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[0-9a-f]{40}\z").expect("valid pattern"));
 static TIMESTAMP_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -78,7 +78,7 @@ fn py_str(value: &Value) -> String {
 }
 
 /// `str(payload.get(key) or default)`.
-fn str_or(payload: &Value, key: &str, default: &str) -> String {
+pub(crate) fn str_or(payload: &Value, key: &str, default: &str) -> String {
     payload
         .get(key)
         .filter(|value| truthy(value))
@@ -91,7 +91,7 @@ fn opt_str(value: Option<&Value>) -> Option<String> {
 }
 
 /// `_require_pos_int`: an integer (not a boolean) above zero, or from zero.
-fn pos_int(value: Option<&Value>, field: &str, allow_zero: bool) -> Result<u64, Error> {
+pub(crate) fn pos_int(value: Option<&Value>, field: &str, allow_zero: bool) -> Result<u64, Error> {
     match value.and_then(Value::as_u64) {
         Some(number) if allow_zero || number > 0 => Ok(number),
         _ => Err(Error::Failed(format!(

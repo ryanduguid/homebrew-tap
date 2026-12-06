@@ -36,6 +36,18 @@
 //!   other-separator forms), or whose UTC year falls outside 1000 to 9999; a
 //!   run `conclusion` or `status` that is a JSON float, array or object (Python
 //!   printed its `str()` into the table); and an integer field beyond 64 bits.
+//! - `ci-table` live mode, from `github_runs` and `https_safe`: a `--run-id`
+//!   with spaces, underscores or non-ASCII digits, or beyond 64 bits (usage
+//!   error); a first request to any host but `api.github.com` (every URL is
+//!   built for it); a redirect to a relative path that does not start with
+//!   `/`, to a scheme other than lowercase `https`, to a bracketed host, to a
+//!   host with characters other than ASCII letters, digits, `.`, `-` and `_`,
+//!   or to a host whose last label is all digits or `0x` and hex digits
+//!   (Python refused only the forms `inet_aton` reads); a resolved address
+//!   outside IPv6 global unicast (`2000::/3`, less `2001::/23`, `2001:db8::/32`
+//!   and `2002::/16`) or in `192.0.0.0/24` or `192.88.99.0/24`; blob content
+//!   with characters other than base64, padding and line breaks, or with
+//!   incorrect padding; and a request taking over 5 minutes in all.
 //!
 //! One output differs: a formula file name that is not UTF-8 appears in the
 //! `select-matrix` output with U+FFFD where Python wrote a `\udcXX` escape.
@@ -44,6 +56,8 @@
 
 pub mod eval;
 pub mod formula;
+pub mod https;
+pub mod live;
 pub mod matrix;
 pub mod py;
 pub mod receipt;
@@ -234,6 +248,46 @@ fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> 
     }
 }
 
+/// The run, its jobs, logs and formulae: from `--run-json`, `--jobs-json`,
+/// `--logs-dir` and `--formula-dir`, or else from the REST API.
+fn load_run(
+    values: &Values,
+    repo: &str,
+    branch: &str,
+) -> Result<(runs::Bundle, Vec<formula::Formula>), Error> {
+    let run_id = match values.get("--run-id") {
+        Some(id) => Some(
+            id.parse::<i64>()
+                .map_err(|_| Error::Usage(format!("--run-id must be an integer, not {id:?}")))?,
+        ),
+        None => None,
+    };
+    match (values.get("--run-json"), values.get("--jobs-json")) {
+        (Some(run_json), Some(jobs_json)) => {
+            let dir = values
+                .get("--formula-dir")
+                .map_or("Formula", String::as_str);
+            let formulas = formula::load_dir(dir)?;
+            let logs_dir = values.get("--logs-dir").map(String::as_str);
+            Ok((runs::load_offline(run_json, jobs_json, logs_dir)?, formulas))
+        }
+        (None, None) => {
+            let env = |name| std::env::var(name).ok();
+            let token = live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"));
+            live::fetch(
+                &https::Client::default(),
+                repo,
+                run_id,
+                branch,
+                token.as_deref(),
+            )
+        }
+        _ => Err(Error::Usage(
+            "--run-json and --jobs-json must be supplied together".into(),
+        )),
+    }
+}
+
 /// `render_ci_table.py`: render the table from a run, then print it, write it
 /// into the README or check the README against it.
 fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
@@ -249,30 +303,13 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     if modes[2] {
         return check_readme(values, get);
     }
-    let (Some(run_json), Some(jobs_json)) = (values.get("--run-json"), values.get("--jobs-json"))
-    else {
-        if values.contains_key("--run-json") || values.contains_key("--jobs-json") {
-            return Err(Error::Usage(
-                "--run-json and --jobs-json must be supplied together".into(),
-            ));
-        }
-        return Err(Error::Failed(
-            "live mode is not available yet; pass --run-json and --jobs-json".into(),
-        ));
-    };
-    let formulas = formula::load_dir(&get("--formula-dir", "Formula"))?;
-    let (run, jobs, logs) = runs::load_offline(
-        run_json,
-        jobs_json,
-        values.get("--logs-dir").map(String::as_str),
-    )?;
+    let (repo, branch) = (
+        get("--repo", "ryanduguid/homebrew-tap"),
+        get("--branch", "main"),
+    );
+    let ((run, jobs, logs), formulas) = load_run(values, &repo, &branch)?;
     let rows = table::build_rows(&formulas, &jobs, &logs, run.conclusion.as_deref());
-    let block = table::render(
-        &run,
-        &rows,
-        &get("--repo", "ryanduguid/homebrew-tap"),
-        &get("--branch", "main"),
-    )?;
+    let block = table::render(&run, &rows, &repo, &branch)?;
     match modes {
         [true, ..] => update_readme(&get("--readme", "README.md"), &block, true),
         [_, true, _] => update_readme(&get("--readme", "README.md"), &block, false),

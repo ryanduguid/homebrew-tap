@@ -312,11 +312,21 @@ fn command_line_modes() {
         usage_error(cli(&jobs_only).0),
         "--run-json and --jobs-json must be supplied together"
     );
-    let live = ["ci-table", "--run-id", "5"].map(String::from);
+    // Live mode refuses these before any request.
+    let bad_repo = ["ci-table", "--repo", "bad repo!"].map(String::from);
     assert_eq!(
-        failure(cli(&live).0),
-        "live mode is not available yet; pass --run-json and --jobs-json"
+        failure(cli(&bad_repo).0),
+        "Invalid repository name: bad repo!"
     );
+    let zero = ["ci-table", "--run-id", "0"].map(String::from);
+    assert_eq!(failure(cli(&zero).0), "Invalid integer for run_id: 0");
+    for id in ["5x", " 5", "1_000", ""] {
+        let bad_id = ["ci-table", "--run-id", id].map(String::from);
+        assert_eq!(
+            usage_error(cli(&bad_id).0),
+            format!("--run-id must be an integer, not {id:?}")
+        );
+    }
     let mut no_formulae = table_args(root, &[]);
     no_formulae[2] = s(&root.join("absent")).to_owned();
     assert_eq!(
