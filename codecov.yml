@@ -1,3 +1,6 @@
+# cargo llvm-cov writes absolute runner paths into the ci-tools report.
+fixes:
+  - "/home/runner/work/homebrew-tap/homebrew-tap/::"
 coverage:
   status:
     project:
