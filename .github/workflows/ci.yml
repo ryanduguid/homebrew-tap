@@ -78,15 +78,10 @@ jobs:
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            # The latest completed main run of this workflow; with none, a structure check alone.
-            main_run_id="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10" --jq '
-              first((if has("workflow_runs") then .workflow_runs else [] end)[]
-                | select((.event | IN("push", "schedule", "workflow_dispatch"))
-                  and .head_branch == "main"
-                  and .path == ".github/workflows/ci.yml"
-                  and .name == "Test Homebrew formulae"
-                  and (if (.head_repository | type) == "object" then .head_repository.full_name else $ENV.REPO end) == $ENV.REPO))
-              | .id')"
+            # The latest completed main run of this workflow. Empty only when none is listed
+            # (a new repository), which leaves a structure check; listed runs of which none
+            # qualifies fail the step.
+            main_run_id="$(tools/ci-tools/target/release/ci-tools latest-run-id --repo "$REPO" --branch main)"
             if [ -n "$main_run_id" ]; then
               run_sha="$(gh api "repos/${REPO}/actions/runs/${main_run_id}" --jq .head_sha)"
               git cat-file -e "${run_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$run_sha" || git fetch --no-tags --unshallow origin

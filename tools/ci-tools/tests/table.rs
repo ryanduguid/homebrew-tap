@@ -402,6 +402,13 @@ fn live_mode_refuses_bad_input_before_any_request() {
         failure(cli(&bad_repo).0),
         "Invalid repository name: bad repo!"
     );
+    let latest = ["latest-run-id", "--repo", "bad repo!", "--branch", "main"].map(String::from);
+    assert_eq!(
+        failure(cli(&latest).0),
+        "Invalid repository name: bad repo!"
+    );
+    let no_branch = ["latest-run-id", "--repo", "a/b"].map(String::from);
+    assert_eq!(usage_error(cli(&no_branch).0), "--branch is required");
     let zero = ["ci-table", "--run-id", "0"].map(String::from);
     assert_eq!(failure(cli(&zero).0), "Invalid integer for run_id: 0");
     for id in ["5x", " 5", "1_000", ""] {

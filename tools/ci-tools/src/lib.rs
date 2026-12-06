@@ -66,6 +66,14 @@
 //! one). On push, schedule and dispatch the workflow still looks the cited run
 //! up through the REST API, so the citation must name a real run, and checks
 //! the table's formulae and versions against that run's.
+//!
+//! The pull request check takes its run from `latest-run-id`: the first of the
+//! 10 completed `ci.yml` runs the API lists for `main` that passes the full
+//! provenance check (event, workflow, branch, head repository, `html_url` and
+//! head SHA). When the API lists no run (a new repository) it prints nothing
+//! and the workflow checks the table's structure alone. When it lists runs but
+//! none qualifies, for example 10 newer pull request runs from a fork's branch
+//! named `main`, it fails, where the Python fell back to the structure check.
 
 pub mod eval;
 pub mod formula;
@@ -157,6 +165,7 @@ const TABLE_OPTS: Opts = &[
     ("--ignore-citation", Arg::Switch),
 ];
 const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
+const LATEST_OPTS: Opts = &[("--repo", Arg::Required), ("--branch", Arg::Required)];
 
 /// The options after the command: each a full flag name followed by its value.
 /// `None` when help was asked for.
@@ -262,6 +271,24 @@ fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> 
     }
 }
 
+/// `GH_TOKEN`, else `GITHUB_TOKEN`.
+fn api_token() -> Option<String> {
+    let env = |name| std::env::var(name).ok();
+    live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"))
+}
+
+/// Print the latest completed `ci.yml` run on the branch, or an empty line when
+/// there is none; fail when runs are listed but none qualifies.
+fn latest_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    let id = live::latest_run_id(
+        &https::Client::default(),
+        &values["--repo"],
+        &values["--branch"],
+        api_token().as_deref(),
+    );
+    print(out, &id?)
+}
+
 /// The run, its jobs, logs and formulae: from `--run-json`, `--jobs-json`,
 /// `--logs-dir` and `--formula-dir`, or else from the REST API.
 fn load_run(
@@ -285,17 +312,13 @@ fn load_run(
             let logs_dir = values.get("--logs-dir").map(String::as_str);
             Ok((runs::load_offline(run_json, jobs_json, logs_dir)?, formulas))
         }
-        (None, None) => {
-            let env = |name| std::env::var(name).ok();
-            let token = live::token(env("GH_TOKEN"), env("GITHUB_TOKEN"));
-            live::fetch(
-                &https::Client::default(),
-                repo,
-                run_id,
-                branch,
-                token.as_deref(),
-            )
-        }
+        (None, None) => live::fetch(
+            &https::Client::default(),
+            repo,
+            run_id,
+            branch,
+            api_token().as_deref(),
+        ),
         _ => Err(Error::Usage(
             "--run-json and --jobs-json must be supplied together".into(),
         )),
@@ -372,6 +395,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
         "select-matrix" => (MATRIX_OPTS, select_matrix),
         "ci-table" => (TABLE_OPTS, ci_table),
         "cited-run-id" => (CITED_OPTS, cited_run_id),
+        "latest-run-id" => (LATEST_OPTS, latest_run_id),
         help if HELP.contains(&help) => return help_text(out),
         _ => return Err(Error::Usage(format!("unknown command {command}"))),
     };
@@ -384,6 +408,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
 fn help_text(out: &mut dyn Write) -> Result<(), Error> {
     print(
         out,
-        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id} [--option [value] ...]",
+        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id,latest-run-id} [--option [value] ...]",
     )
 }

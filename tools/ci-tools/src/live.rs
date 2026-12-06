@@ -82,18 +82,29 @@ pub fn check_names(repo: &str, branch: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// `_select_repo_run`: the first candidate that parses and passes the provenance checks.
-fn select_run(candidates: Option<&Value>, repo: &str, branch: &str) -> Result<Run, Error> {
-    let candidates = candidates.and_then(Value::as_array).into_iter().flatten();
+/// `_select_repo_run`: the first candidate that parses and passes the
+/// provenance checks; `None` only for an empty or absent list. A list that
+/// holds runs but none that qualifies fails closed.
+fn select_run(candidates: Option<&Value>, repo: &str, branch: &str) -> Result<Option<Run>, Error> {
+    let candidates = match candidates {
+        None => return Ok(None),
+        Some(Value::Array(candidates)) => candidates,
+        Some(_) => return fail("workflow_runs is not a list".into()),
+    };
     for candidate in candidates {
         let run = runs::parse_run(candidate);
         if let Ok(run) =
             run.and_then(|run| runs::check_provenance(&run, repo, branch).map(|()| run))
         {
-            return Ok(run);
+            return Ok(Some(run));
         }
     }
-    fail(format!("No completed ci.yml runs found on branch {branch}"))
+    match candidates.len() {
+        0 => Ok(None),
+        count => fail(format!(
+            "None of the {count} completed ci.yml runs listed on branch {branch} qualifies"
+        )),
+    }
 }
 
 /// `_next_jobs_page_url`: the next page's URL, which must be another page of `base`.
@@ -161,6 +172,15 @@ struct Api<'a> {
 impl Api<'_> {
     fn url(&self, path: &str) -> String {
         format!("https://{API_HOST}/repos/{}/{path}", self.repo)
+    }
+
+    /// The latest completed `ci.yml` run on `branch` amongst the 10 the API
+    /// lists first; `None` when it lists none.
+    fn latest_run(&self, branch: &str) -> Result<Option<Run>, Error> {
+        let query = format!("branch={branch}&status=completed&per_page=10");
+        let (payload, _) =
+            self.json(&self.url(&format!("actions/workflows/ci.yml/runs?{query}")))?;
+        select_run(payload.get("workflow_runs"), self.repo, branch)
     }
 
     /// `_fetch_json_with_headers`: a JSON object and the response headers.
@@ -289,6 +309,25 @@ impl Api<'_> {
     }
 }
 
+/// The ID of the latest completed `ci.yml` run on `branch`, or an empty string
+/// when the API lists no completed run (a new repository).
+pub fn latest_run_id(
+    transport: &dyn Transport,
+    repo: &str,
+    branch: &str,
+    token: Option<&str>,
+) -> Result<String, Error> {
+    check_names(repo, branch)?;
+    let api = Api {
+        transport,
+        repo,
+        headers: headers(token),
+    };
+    Ok(api
+        .latest_run(branch)?
+        .map_or_else(String::new, |run| run.id.to_string()))
+}
+
 /// `fetch_live_run_bundle`: the run (`run_id`, or the latest completed
 /// `ci.yml` run on `branch`), its jobs, their logs and its formulae.
 pub fn fetch(
@@ -317,12 +356,9 @@ pub fn fetch(
             runs::check_provenance(&run, repo, branch)?;
             run
         }
-        None => {
-            let query = format!("branch={branch}&status=completed&per_page=10");
-            let (payload, _) =
-                api.json(&api.url(&format!("actions/workflows/ci.yml/runs?{query}")))?;
-            select_run(payload.get("workflow_runs"), repo, branch)?
-        }
+        None => api.latest_run(branch)?.ok_or_else(|| {
+            Error::Failed(format!("No completed ci.yml runs found on branch {branch}"))
+        })?,
     };
     let jobs = api.jobs(&run)?;
     let mut by_id: Vec<_> = jobs.iter().collect();

@@ -2,7 +2,7 @@
 
 mod common;
 
-use ci_tools::live::{check_names, fetch, headers, token};
+use ci_tools::live::{check_names, fetch, headers, latest_run_id, token};
 use common::live::*;
 use common::*;
 use serde_json::json;
@@ -209,12 +209,52 @@ fn malformed_and_empty_run_lists() {
     );
     assert!(next_failure(&routes).starts_with(&format!("{runs_url}: EOF")));
     assert!(next_failure(&routes).starts_with(&format!("{runs_url}: invalid utf-8")));
-    for _ in 0..3 {
-        assert_eq!(
-            next_failure(&routes),
-            "No completed ci.yml runs found on branch main"
-        );
-    }
+    assert_eq!(
+        next_failure(&routes),
+        "No completed ci.yml runs found on branch main"
+    );
+    assert_eq!(next_failure(&routes), "workflow_runs is not a list");
+    assert_eq!(
+        next_failure(&routes),
+        "None of the 1 completed ci.yml runs listed on branch main qualifies"
+    );
+}
+
+#[test]
+fn the_latest_run_id_is_empty_only_for_an_empty_list() {
+    let runs_url = runs_url();
+    let fork = run_payload(&json!({"id": 5, "head_repository": {"full_name": "other/tap"}}));
+    let pull_request = run_payload(&json!({"id": 6, "event": "pull_request"}));
+    let routes = Routes::default()
+        .add(&runs_url, ok(&json!({"workflow_runs": []})))
+        .add(&runs_url, ok(&json!({"total_count": 0})))
+        .add(
+            &runs_url,
+            ok(&json!({"workflow_runs": [fork, pull_request]})),
+        )
+        .add(
+            &runs_url,
+            ok(&json!({"workflow_runs": [fork, run_payload(&json!({}))]})),
+        )
+        .add(&runs_url, ok(&json!({"workflow_runs": null})));
+    let latest = || latest_run_id(&routes, REPO, "main", Some("secret-token"));
+    // A new repository: no run listed, so the caller falls back to a structure check.
+    assert_eq!(latest(), Ok(String::new()));
+    assert_eq!(latest(), Ok(String::new()));
+    // Runs listed, none from this repository's main: fail closed.
+    assert_eq!(
+        failure(latest()),
+        "None of the 2 completed ci.yml runs listed on branch main qualifies"
+    );
+    assert_eq!(latest(), Ok(RUN_ID.to_string()));
+    assert_eq!(failure(latest()), "workflow_runs is not a list");
+    assert_eq!(routes.token_sent_to(&runs_url), Some(true));
+    let unused = Routes::default();
+    assert_eq!(
+        failure(latest_run_id(&unused, "bad repo!", "main", None)),
+        "Invalid repository name: bad repo!"
+    );
+    assert!(unused.seen.borrow().is_empty());
 }
 
 #[test]
