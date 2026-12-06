@@ -1,6 +1,8 @@
 //! Fixtures shared by the integration tests.
 #![allow(dead_code)]
 
+pub mod live;
+
 use ci_tools::Error;
 use std::{fs, path::Path, path::PathBuf};
 

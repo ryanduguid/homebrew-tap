@@ -60,7 +60,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #106 (`47617315710`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47617315710) on `2026-12-06T06:19:15Z` (`main` at `226c29b`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #113 (`47627142168`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/47627142168) on `2026-12-06T08:17:53Z` (`main` at `2588fe7`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -78,7 +78,8 @@ Last verified against [`Test Homebrew formulae` run #106 (`47617315710`)](https:
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh
-python3 .github/scripts/render_ci_table.py --repo ryanduguid/homebrew-tap --write
+cargo build --release --manifest-path tools/ci-tools/Cargo.toml
+tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).

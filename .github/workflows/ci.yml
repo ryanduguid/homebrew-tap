@@ -51,7 +51,7 @@ jobs:
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
             git diff --name-only --no-renames "$BASE_SHA" HEAD -- 'Formula/*.rb' > "$changed_file"
-            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml .github/scripts tools/ci-tools; then
+            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml tools/ci-tools; then
               ci_changed=false
             else
               ci_changed=true
@@ -68,84 +68,48 @@ jobs:
               --github-output "$GITHUB_OUTPUT"
           fi
 
-      - name: Test README CI table generator
+      - name: Check README CI table
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s .github/scripts -t .github/scripts -v
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           if [ "$EVENT_NAME" = "pull_request" ]; then
-            gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10" > "${tmpdir}/runs.json"
-            main_run_id="$(python3 - "${tmpdir}/runs.json" "$REPO" <<'PY'
-          import json, sys
-          runs = json.load(open(sys.argv[1], encoding="utf-8")).get("workflow_runs", [])
-          repo = sys.argv[2]
-          allowed = {"push", "schedule", "workflow_dispatch"}
-          for r in runs:
-              hr = r.get("head_repository")
-              hr_name = hr.get("full_name") if isinstance(hr, dict) else repo
-              if (
-                  r.get("event") in allowed
-                  and r.get("head_branch") == "main"
-                  and r.get("path") == ".github/workflows/ci.yml"
-                  and r.get("name") == "Test Homebrew formulae"
-                  and hr_name == repo
-              ):
-                  print(r["id"])
-                  break
-          PY
-          )"
-            if [ -n "${main_run_id}" ]; then
-              gh api "repos/${REPO}/actions/runs/${main_run_id}" > "${tmpdir}/run.json"
-              run_head_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["head_sha"])' "${tmpdir}/run.json")"
-              attempt="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["run_attempt"])' "${tmpdir}/run.json")"
-              git cat-file -e "${run_head_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$run_head_sha" || git fetch --no-tags --unshallow origin
+            # The latest completed main run of this workflow; with none, a structure check alone.
+            main_run_id="$(gh api "repos/${REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10" --jq '
+              first((if has("workflow_runs") then .workflow_runs else [] end)[]
+                | select((.event | IN("push", "schedule", "workflow_dispatch"))
+                  and .head_branch == "main"
+                  and .path == ".github/workflows/ci.yml"
+                  and .name == "Test Homebrew formulae"
+                  and (if (.head_repository | type) == "object" then .head_repository.full_name else $ENV.REPO end) == $ENV.REPO))
+              | .id')"
+            if [ -n "$main_run_id" ]; then
+              run_sha="$(gh api "repos/${REPO}/actions/runs/${main_run_id}" --jq .head_sha)"
+              git cat-file -e "${run_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$run_sha" || git fetch --no-tags --unshallow origin
               mkdir -p "${tmpdir}/run-tree"
-              git archive "$run_head_sha" Formula | tar -x -C "${tmpdir}/run-tree"
-              gh api --paginate --slurp "repos/${REPO}/actions/runs/${main_run_id}/attempts/${attempt}/jobs?per_page=100" \
-                | python3 -c 'import json,sys; pages=json.load(sys.stdin); print(json.dumps({"jobs":[j for p in pages for j in p.get("jobs",[])]}))' \
-                > "${tmpdir}/jobs.json"
-              mkdir -p "${tmpdir}/logs"
-              for jid in $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print("\n".join(str(j["id"]) for j in d["jobs"] if str(j.get("name","")).startswith("test-formulae (")))' "${tmpdir}/jobs.json"); do
-                err_log="${tmpdir}/err.txt"
-                if ! gh api --allow-escape-sequences "repos/${REPO}/actions/jobs/${jid}/logs" > "${tmpdir}/logs/${jid}.log" 2>"${err_log}"; then
-                  rm -f "${tmpdir}/logs/${jid}.log"
-                  if ! grep -qE "HTTP (404|410)" "${err_log}"; then
-                    cat "${err_log}" >&2
-                    exit 1
-                  fi
-                fi
-              done
-              python3 .github/scripts/render_ci_table.py \
-                --check-readme \
-                --strict-inventory \
-                --readme README.md \
-                --formula-dir "${tmpdir}/run-tree/Formula"
-              python3 .github/scripts/render_ci_table.py \
+              git archive "$run_sha" Formula | tar -x -C "${tmpdir}/run-tree"
+              tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/run-tree/Formula"
+              # Its jobs, logs and formulae, read through the REST API.
+              tools/ci-tools/target/release/ci-tools ci-table \
                 --check \
-                --run-json "${tmpdir}/run.json" \
-                --jobs-json "${tmpdir}/jobs.json" \
-                --logs-dir "${tmpdir}/logs" \
+                --run-id "$main_run_id" \
                 --repo "$REPO" \
                 --branch main \
-                --strict-inventory \
-                --readme README.md \
-                --formula-dir "${tmpdir}/run-tree/Formula"
+                --readme README.md
             else
-              python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir Formula
+              tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir Formula
             fi
           else
-            cited_run_id="$(python3 -c 'import pathlib, sys; sys.path.insert(0, ".github/scripts"); import render_ci_table as r; print(r.extract_cited_run_id(pathlib.Path("README.md").read_text(encoding="utf-8")))')"
-            gh api "repos/${REPO}/actions/runs/${cited_run_id}" > "${tmpdir}/cited-run.json"
-            cited_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["head_sha"])' "${tmpdir}/cited-run.json")"
+            cited_run_id="$(tools/ci-tools/target/release/ci-tools cited-run-id --readme README.md)"
+            cited_sha="$(gh api "repos/${REPO}/actions/runs/${cited_run_id}" --jq .head_sha)"
             git cat-file -e "${cited_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$cited_sha" || git fetch --no-tags --unshallow origin
             mkdir -p "${tmpdir}/cited-tree"
             git archive "$cited_sha" Formula | tar -x -C "${tmpdir}/cited-tree"
-            python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
+            tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
           fi
 
   test-formulae-formula:
@@ -212,29 +176,18 @@ jobs:
           need_source=true
           if grep -qE '^[[:space:]]*bottle do$' "Formula/${FORMULA}.rb"; then
             bottle_info="$(brew info --json=v2 "ryanduguid/tap/$FORMULA")"
-            bottle_urls="$(BOTTLE_INFO="$bottle_info" python3 - <<'PY'
-          import json, os, platform
-          d = json.loads(os.environ["BOTTLE_INFO"])["formulae"][0]
-          files = d.get("bottle", {}).get("stable", {}).get("files", {})
-          sysname = platform.system()
-          arch = platform.machine().lower()
-          def compat(tag):
-              if tag == "all":
-                  return True
-              if sysname == "Linux":
-                  return tag == ("arm64_linux" if arch in ("arm64", "aarch64") else "x86_64_linux")
-              if sysname == "Darwin":
-                  if tag.endswith("_linux"):
-                      return False
-                  if arch in ("arm64", "aarch64"):
-                      return tag.startswith("arm64_")
-                  return not tag.startswith("arm64_")
-              return True
-          for k, v in files.items():
-              if compat(k) and v.get("url"):
-                  print(v["url"])
-          PY
-          )"
+            # Bottle files this runner can pour: `all`, or the tag for its OS and architecture.
+            bottle_urls="$(jq -r --arg os "$(uname -s)" --arg arch "$(uname -m | tr '[:upper:]' '[:lower:]')" '
+              def arm: $arch == "arm64" or $arch == "aarch64";
+              def compat:
+                if . == "all" then true
+                elif $os == "Linux" then . == (if arm then "arm64_linux" else "x86_64_linux" end)
+                elif $os == "Darwin" then (endswith("_linux") | not) and (startswith("arm64_") == arm)
+                else true end;
+              (.formulae[0] | objects // error("brew info returned no formula"))
+              | (.bottle.stable.files // {}) | to_entries[]
+              | select((.key | compat) and ((.value.url // "") != ""))
+              | .value.url' <<< "$bottle_info")"
             if [ -n "$bottle_urls" ]; then
               need_source=false
               while IFS= read -r b_url; do
@@ -309,39 +262,35 @@ jobs:
           PREPARE_RESULT: ${{ needs.prepare.result }}
           HAS_WORK: ${{ needs.prepare.outputs.has_work }}
         run: |
-          python3 - <<'PY'
-          import json, os, subprocess, sys, time
-
-          if os.environ["PREPARE_RESULT"] != "success":
-              sys.exit(f"prepare job failed: {os.environ['PREPARE_RESULT']}")
-          if os.environ["HAS_WORK"] != "true":
-              print(f"No formula work scheduled for {os.environ['TARGET_OS']}")
-              sys.exit(0)
-          repo = os.environ["REPO"]
-          run_id = os.environ["RUN_ID"]
-          attempt = os.environ["RUN_ATTEMPT"]
-          target_os = os.environ["TARGET_OS"]
-          prefix = f"test-formulae ({target_os}, "
-          for attempt_no in range(4):
-              raw = subprocess.check_output(
-                  ["gh", "api", "--paginate", "--slurp", f"repos/{repo}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"],
-                  text=True,
-              )
-              jobs = [j for page in json.loads(raw) for j in page.get("jobs", [])]
-              matched = [j for j in jobs if (j.get("name") or "").startswith(prefix)]
-              pending = [j for j in matched if j.get("status") != "completed"]
-              if matched and not pending:
-                  break
-              if attempt_no < 3:
-                  time.sleep(5)
-          if not matched:
-              sys.exit(f"No matrix jobs found matching {prefix}...")
-          failed = [
-              (j.get("name"), j.get("status"), j.get("conclusion"))
-              for j in matched
-              if j.get("status") != "completed" or j.get("conclusion") != "success"
-          ]
-          print(f"Verified {len(matched)} matrix job(s) for {target_os}")
-          if failed:
-              sys.exit(f"Matrix job failure(s): {failed}")
-          PY
+          set -euo pipefail
+          if [ "$PREPARE_RESULT" != "success" ]; then
+            echo "prepare job failed: $PREPARE_RESULT" >&2
+            exit 1
+          fi
+          if [ "$HAS_WORK" != "true" ]; then
+            echo "No formula work scheduled for $TARGET_OS"
+            exit 0
+          fi
+          prefix="test-formulae (${TARGET_OS}, "
+          for attempt_no in 0 1 2 3; do
+            matched="$(gh api --paginate --slurp "repos/${REPO}/actions/runs/${RUN_ID}/attempts/${RUN_ATTEMPT}/jobs?per_page=100" \
+              | jq -c --arg prefix "$prefix" '[.[] | (.jobs // [])[] | select((.name // "") | startswith($prefix))]')"
+            count="$(jq length <<< "$matched")"
+            pending="$(jq '[.[] | select(.status != "completed")] | length' <<< "$matched")"
+            if [ "$count" -gt 0 ] && [ "$pending" -eq 0 ]; then
+              break
+            fi
+            if [ "$attempt_no" -lt 3 ]; then
+              sleep 5
+            fi
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "No matrix jobs found matching ${prefix}..." >&2
+            exit 1
+          fi
+          failed="$(jq -c '[.[] | select(.status != "completed" or .conclusion != "success") | [.name, .status, .conclusion]]' <<< "$matched")"
+          echo "Verified ${count} matrix job(s) for ${TARGET_OS}"
+          if [ "$failed" != "[]" ]; then
+            echo "Matrix job failure(s): ${failed}" >&2
+            exit 1
+          fi

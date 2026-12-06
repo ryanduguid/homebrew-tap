@@ -9,11 +9,15 @@ repository = "https://github.com/ryanduguid/homebrew-tap"
 publish = false
 
 [dependencies]
+# Git blob contents from the REST API are base64 (already a ureq dependency).
+base64 = "0.23"
 # Formula, receipt and argument patterns keep Python's `re` semantics (Unicode
 # classes, multiline anchors), which a hand-written matcher would only approximate.
 regex = "1"
 # INSTALL_RECEIPT.json is arbitrary JSON.
 serde_json = "1"
+# Live `ci-table`: blocking HTTPS client; redirects, proxy and resolver are set in `https`.
+ureq = { version = "3.6", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 tempfile = "3"
