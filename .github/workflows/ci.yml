@@ -51,7 +51,7 @@ jobs:
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
             git diff --name-only --no-renames "$BASE_SHA" HEAD -- 'Formula/*.rb' > "$changed_file"
-            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml .github/scripts tools/ci-tools; then
+            if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml tools/ci-tools; then
               ci_changed=false
             else
               ci_changed=true
@@ -68,14 +68,13 @@ jobs:
               --github-output "$GITHUB_OUTPUT"
           fi
 
-      - name: Test README CI table generator
+      - name: Check README CI table
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python3 -m unittest discover -s .github/scripts -t .github/scripts -v
           tmpdir="$(mktemp -d)"
           trap 'rm -rf "$tmpdir"' EXIT
           if [ "$EVENT_NAME" = "pull_request" ]; then

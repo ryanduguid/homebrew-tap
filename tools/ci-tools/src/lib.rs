@@ -1,4 +1,4 @@
-//! Helpers the tap's workflows run, ported from the Python in `.github/scripts`.
+//! Helpers the tap's workflows run, ported from the Python helpers that were in `.github/scripts`.
 //!
 //! # Porting notes
 //!

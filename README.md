@@ -78,7 +78,8 @@ Last verified against [`Test Homebrew formulae` run #101 (`47613201757`)](https:
 Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `GITHUB_TOKEN` required for job logs):
 
 ```sh
-python3 .github/scripts/render_ci_table.py --repo ryanduguid/homebrew-tap --write
+cargo build --release --manifest-path tools/ci-tools/Cargo.toml
+tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).
