@@ -2,199 +2,10 @@
 
 mod common;
 
-use base64::Engine;
-use ci_tools::{
-    Error,
-    https::{Reply, Transport},
-    live::{MAX_JOB_PAGES, check_names, fetch, headers, token},
-    runs::Bundle,
-};
+use ci_tools::live::{check_names, fetch, headers, token};
+use common::live::*;
 use common::*;
-use serde_json::{Value, json};
-use std::{
-    cell::RefCell,
-    collections::{HashMap, VecDeque},
-};
-
-/// A request: URL and headers.
-type Request = (String, Vec<(&'static str, String)>);
-
-const REPO: &str = "ryanduguid/homebrew-tap";
-const RUN_ID: u64 = 46616423566;
-const HEAD: &str = "da2d4a6d02b04b73bf559773b6724df338627c0b";
-const ROOT: &str = "4444444444444444444444444444444444444444";
-const FORMULA: &str = "5555555555555555555555555555555555555555";
-const ALPHA: &str = "1111111111111111111111111111111111111111";
-const OZZIT: &str = "2222222222222222222222222222222222222222";
-const SUB: &str = "3333333333333333333333333333333333333333";
-const API: &str = "https://api.github.com";
-
-/// Replies by URL, each URL's in order; records every request.
-#[derive(Default)]
-struct Routes {
-    replies: RefCell<HashMap<String, VecDeque<Reply>>>,
-    seen: RefCell<Vec<Request>>,
-}
-
-impl Routes {
-    fn add(self, url: &str, reply: Reply) -> Self {
-        self.replies
-            .borrow_mut()
-            .entry(url.to_owned())
-            .or_default()
-            .push_back(reply);
-        self
-    }
-
-    /// `add` for a path under the repository.
-    fn repo(self, path: &str, reply: Reply) -> Self {
-        let url = format!("{API}/repos/{REPO}/{path}");
-        self.add(&url, reply)
-    }
-
-    fn token_sent_to(&self, url: &str) -> Option<bool> {
-        let seen = self.seen.borrow();
-        let (_, headers) = seen.iter().find(|(seen_url, _)| seen_url == url)?;
-        Some(
-            headers
-                .iter()
-                .any(|(name, value)| *name == "Authorization" && value == "Bearer secret-token"),
-        )
-    }
-}
-
-impl Transport for Routes {
-    fn get(&self, url: &str, headers: &[(&'static str, String)]) -> Result<Reply, Error> {
-        self.seen
-            .borrow_mut()
-            .push((url.to_owned(), headers.to_vec()));
-        let mut replies = self.replies.borrow_mut();
-        let queue = replies
-            .get_mut(url)
-            .unwrap_or_else(|| panic!("no route for {url}"));
-        Ok(queue
-            .pop_front()
-            .unwrap_or_else(|| panic!("no reply left for {url}")))
-    }
-}
-
-fn reply(status: u16, body: &[u8], headers: &[(&str, &str)]) -> Reply {
-    Reply {
-        status,
-        body: body.to_vec(),
-        headers: headers
-            .iter()
-            .map(|(n, v)| ((*n).to_owned(), (*v).to_owned()))
-            .collect(),
-    }
-}
-
-fn ok(value: &Value) -> Reply {
-    reply(200, value.to_string().as_bytes(), &[])
-}
-
-fn redirect(location: &str) -> Reply {
-    reply(302, b"", &[("location", location)])
-}
-
-fn run_payload(changes: &Value) -> Value {
-    let mut run = json!({
-        "id": RUN_ID, "run_attempt": 1, "run_number": 37, "name": "Test Homebrew formulae",
-        "path": ".github/workflows/ci.yml", "head_branch": "main", "head_sha": HEAD,
-        "head_repository": {"full_name": REPO}, "event": "schedule", "status": "completed",
-        "conclusion": "success", "created_at": "2026-12-01T09:26:14Z",
-        "html_url": format!("https://github.com/{REPO}/actions/runs/{RUN_ID}")
-    });
-    for (key, value) in changes.as_object().expect("object") {
-        run[key] = value.clone();
-    }
-    run
-}
-
-fn job(id: u64, os: &str) -> Value {
-    json!({
-        "id": id, "run_id": RUN_ID, "run_attempt": 1, "name": format!("test-formulae ({os})"),
-        "status": "completed", "conclusion": "success", "labels": [os],
-        "steps": [{"name": "Check formula style", "conclusion": "success"},
-                  {"name": "Audit, install and test changed or all formulae", "conclusion": "success"}]
-    })
-}
-
-fn b64(text: &str) -> String {
-    base64::engine::general_purpose::STANDARD.encode(text)
-}
-
-fn blob(text: &str) -> Value {
-    // GitHub wraps blob content at 60 characters.
-    let encoded = b64(text);
-    let lines: Vec<String> = encoded
-        .as_bytes()
-        .chunks(60)
-        .map(|c| String::from_utf8_lossy(c).into_owned())
-        .collect();
-    json!({"encoding": "base64", "content": lines.join("\n")})
-}
-
-fn tree(entries: &Value) -> Value {
-    json!({"truncated": false, "tree": entries})
-}
-
-/// The commit, trees and blobs of a run with formulae `alpha-cli` and `ozzit`.
-fn with_formulae(routes: Routes) -> Routes {
-    let ozzit = format!(
-        "class Ozzit < Formula\n  url \"https://example.com/v3.8.0.tar.gz\"\n  bottle do\n    sha256 arm64_tahoe: \"{}\"\n    sha256 x86_64_linux: \"{}\"\n  end\nend\n",
-        "a".repeat(64),
-        "b".repeat(64)
-    );
-    routes
-        .repo(&format!("git/commits/{HEAD}"), ok(&json!({"tree": {"sha": ROOT}})))
-        .repo(
-            &format!("git/trees/{ROOT}"),
-            ok(&tree(&json!([
-                {"type": "blob", "path": "README.md", "sha": SUB},
-                {"type": "blob", "path": "Formula", "sha": SUB},
-                {"type": "tree", "path": "Formula", "sha": FORMULA}
-            ]))),
-        )
-        .repo(
-            &format!("git/trees/{FORMULA}"),
-            ok(&tree(&json!([
-                "bad",
-                {"type": "tree", "path": "nested", "sha": SUB},
-                {"type": "blob", "path": "README.md", "sha": SUB},
-                {"type": "blob", "path": "ozzit.rb", "sha": OZZIT},
-                {"type": "blob", "path": "alpha-cli.rb", "sha": ALPHA}
-            ]))),
-        )
-        .repo(
-            &format!("git/blobs/{ALPHA}"),
-            ok(&blob("class AlphaCli < Formula\n  url \"https://example.com/alpha-cli-1.0.0.tar.gz\"\nend\n")),
-        )
-        .repo(&format!("git/blobs/{OZZIT}"), ok(&blob(&ozzit)))
-}
-
-fn jobs_path() -> String {
-    format!("actions/runs/{RUN_ID}/attempts/1/jobs?per_page=100")
-}
-
-/// A run with 2 jobs whose logs are `log10` and `log11`.
-fn routes_by_id(run: &Value, log10: Reply, log11: Reply) -> Routes {
-    let jobs =
-        json!({"total_count": 2, "jobs": [job(10, "ubuntu-latest"), job(11, "macos-latest")]});
-    with_formulae(Routes::default())
-        .repo(&format!("actions/runs/{RUN_ID}"), ok(run))
-        .repo(&jobs_path(), ok(&jobs))
-        .repo("actions/jobs/10/logs", log10)
-        .repo("actions/jobs/11/logs", log11)
-}
-
-fn fetch_id(routes: &Routes) -> Result<(Bundle, Vec<ci_tools::formula::Formula>), Error> {
-    fetch(routes, REPO, Some(RUN_ID as i64), "main", None)
-}
-
-fn key(os: &str) -> (String, Option<String>) {
-    (os.to_owned(), None)
-}
+use serde_json::json;
 
 #[test]
 fn latest_run_skips_forks_and_follows_log_redirects() {
@@ -330,13 +141,21 @@ fn bad_repositories_branches_and_run_ids_are_refused_before_any_request() {
     assert!(routes.seen.borrow().is_empty());
 }
 
-#[test]
-fn rate_limits_and_empty_run_lists() {
-    let runs_url = format!(
+/// The runs URL the latest-run lookups request.
+fn runs_url() -> String {
+    format!(
         "{API}/repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10"
-    );
-    let fork_only =
-        json!({"workflow_runs": [run_payload(&json!({"id": 5, "event": "pull_request"}))]});
+    )
+}
+
+/// The failure of the next latest-run lookup.
+fn next_failure(routes: &Routes) -> String {
+    failure(fetch(routes, REPO, None, "main", Some("secret-token")))
+}
+
+#[test]
+fn rate_limits_and_failed_statuses() {
+    let runs_url = runs_url();
     let routes = Routes::default()
         .add(&runs_url, reply(429, b"slow down", &[]))
         .add(
@@ -348,40 +167,53 @@ fn rate_limits_and_empty_run_lists() {
             reply(403, b"forbidden", &[("x-ratelimit-remaining", "5")]),
         )
         .add(&runs_url, reply(401, b"", &[]))
-        .add(&runs_url, reply(500, b"", &[]))
+        .add(&runs_url, reply(500, b"", &[]));
+    let action = format!("for {runs_url}");
+    assert_eq!(
+        next_failure(&routes),
+        format!("GitHub API rate limit exceeded (HTTP 429) {action}")
+    );
+    assert_eq!(
+        next_failure(&routes),
+        format!("GitHub API rate limit exceeded (HTTP 403) {action}")
+    );
+    assert_eq!(
+        next_failure(&routes),
+        format!("Authentication required (HTTP 403) {action}")
+    );
+    assert_eq!(
+        next_failure(&routes),
+        format!("Authentication required (HTTP 401) {action}")
+    );
+    assert_eq!(
+        next_failure(&routes),
+        format!("GitHub API request failed (HTTP 500) {action}")
+    );
+}
+
+#[test]
+fn malformed_and_empty_run_lists() {
+    let runs_url = runs_url();
+    let fork_only =
+        json!({"workflow_runs": [run_payload(&json!({"id": 5, "event": "pull_request"}))]});
+    let routes = Routes::default()
         .add(&runs_url, reply(200, b"[]", &[]))
         .add(&runs_url, reply(200, b"{", &[]))
         .add(&runs_url, reply(200, b"\xff", &[]))
         .add(&runs_url, reply(200, b"{}", &[]))
         .add(&runs_url, reply(200, b"{\"workflow_runs\": {}}", &[]))
         .add(&runs_url, ok(&fork_only));
-    let next = || failure(fetch(&routes, REPO, None, "main", Some("secret-token")));
-    let action = format!("for {runs_url}");
     assert_eq!(
-        next(),
-        format!("GitHub API rate limit exceeded (HTTP 429) {action}")
+        next_failure(&routes),
+        format!("Expected JSON object from {runs_url}")
     );
-    assert_eq!(
-        next(),
-        format!("GitHub API rate limit exceeded (HTTP 403) {action}")
-    );
-    assert_eq!(
-        next(),
-        format!("Authentication required (HTTP 403) {action}")
-    );
-    assert_eq!(
-        next(),
-        format!("Authentication required (HTTP 401) {action}")
-    );
-    assert_eq!(
-        next(),
-        format!("GitHub API request failed (HTTP 500) {action}")
-    );
-    assert_eq!(next(), format!("Expected JSON object from {runs_url}"));
-    assert!(next().starts_with(&format!("{runs_url}: EOF")));
-    assert!(next().starts_with(&format!("{runs_url}: invalid utf-8")));
+    assert!(next_failure(&routes).starts_with(&format!("{runs_url}: EOF")));
+    assert!(next_failure(&routes).starts_with(&format!("{runs_url}: invalid utf-8")));
     for _ in 0..3 {
-        assert_eq!(next(), "No completed ci.yml runs found on branch main");
+        assert_eq!(
+            next_failure(&routes),
+            "No completed ci.yml runs found on branch main"
+        );
     }
 }
 
@@ -461,295 +293,5 @@ fn a_named_run_must_match_its_provenance() {
         );
         let got = failure(fetch_id(&routes));
         assert!(got.starts_with(message), "{field}: {got}");
-    }
-}
-
-/// A run whose jobs come from `pages` (URL path under the repository, reply).
-fn paged(pages: Vec<(String, Reply)>) -> Routes {
-    let routes = Routes::default().repo(
-        &format!("actions/runs/{RUN_ID}"),
-        ok(&run_payload(&json!({}))),
-    );
-    pages
-        .into_iter()
-        .fold(routes, |routes, (path, reply)| routes.repo(&path, reply))
-}
-
-#[test]
-fn job_pages_are_followed_and_checked() {
-    let base = format!("actions/runs/{RUN_ID}/attempts/1/jobs");
-    let (p1, p2) = (
-        format!("{base}?per_page=100"),
-        format!("{base}?per_page=100&page=2"),
-    );
-    let link = |path: &str| format!("<{API}/repos/{REPO}/{path}>; rel=\"next\"");
-    let body = |total: u64, jobs: Value| json!({"total_count": total, "jobs": jobs}).to_string();
-    let page = |text: String, link: Option<String>| {
-        let headers: Vec<(&str, &str)> = link.as_deref().map(|l| ("link", l)).into_iter().collect();
-        reply(200, text.as_bytes(), &headers)
-    };
-    let first = || page(body(2, json!([job(10, "ubuntu-latest")])), Some(link(&p2)));
-
-    let good = with_formulae(paged(vec![
-        (p1.clone(), first()),
-        (
-            p2.clone(),
-            page(
-                body(2, json!([job(11, "macos-latest")])),
-                Some(format!("<{API}/prev>; rel=\"prev\"")),
-            ),
-        ),
-        ("actions/jobs/10/logs".into(), reply(404, b"", &[])),
-        ("actions/jobs/11/logs".into(), reply(404, b"", &[])),
-    ]));
-    let ((_, jobs, _), _) = fetch_id(&good).expect("bundle");
-    assert_eq!(jobs.len(), 2);
-
-    let cases: Vec<(Vec<(String, Reply)>, String)> = vec![
-        (
-            vec![(
-                p1.clone(),
-                page(
-                    body(2, json!([])),
-                    Some("<https://evil.invalid/j?p=2>; rel=\"next\"".into()),
-                ),
-            )],
-            "Unexpected pagination target: \"https://evil.invalid/j?p=2\"".into(),
-        ),
-        (
-            vec![
-                (p1.clone(), first()),
-                (p2.clone(), page(body(3, json!([])), None)),
-            ],
-            "Inconsistent jobs total_count: 3 != 2".into(),
-        ),
-        (
-            vec![(
-                p1.clone(),
-                page(body(5, json!([job(10, "ubuntu-latest")])), None),
-            )],
-            "Incomplete jobs response: 1 != 5".into(),
-        ),
-        (
-            vec![(p1.clone(), page(json!({"jobs": []}).to_string(), None))],
-            "Jobs payload missing total_count".into(),
-        ),
-        (
-            vec![(
-                p1.clone(),
-                page(json!({"total_count": null, "jobs": []}).to_string(), None),
-            )],
-            "Invalid integer for jobs total_count: null".into(),
-        ),
-        (
-            vec![(
-                p1.clone(),
-                page(json!({"total_count": 0, "jobs": "bad"}).to_string(), None),
-            )],
-            "Jobs payload missing jobs list".into(),
-        ),
-        (
-            vec![
-                (p1.clone(), first()),
-                (
-                    p2.clone(),
-                    page(body(2, json!([job(11, "macos-latest")])), Some(link(&p1))),
-                ),
-            ],
-            format!("Pagination loop detected at {API}/repos/{REPO}/{p1}"),
-        ),
-    ];
-    for (pages, message) in cases {
-        assert_eq!(failure(fetch_id(&paged(pages))), message);
-    }
-
-    let endless: Vec<_> = (1..=MAX_JOB_PAGES + 1)
-        .map(|n| {
-            let path = if n == 1 {
-                p1.clone()
-            } else {
-                format!("{base}?per_page=100&page={n}")
-            };
-            (
-                path,
-                page(
-                    body(0, json!([])),
-                    Some(link(&format!("{base}?per_page=100&page={}", n + 1))),
-                ),
-            )
-        })
-        .collect();
-    assert_eq!(
-        failure(fetch_id(&paged(endless))),
-        format!("Exceeded {MAX_JOB_PAGES} job pages for run {RUN_ID}")
-    );
-}
-
-/// A run with no jobs whose formula tree requests answer `commit`, `root`, `formula` and `blob`.
-fn tree_case(
-    commit: Value,
-    root: Option<Value>,
-    formula: Option<Value>,
-    blob: Option<Value>,
-) -> Routes {
-    let routes = paged(vec![(
-        jobs_path(),
-        ok(&json!({"total_count": 0, "jobs": []})),
-    )])
-    .repo(&format!("git/commits/{HEAD}"), ok(&commit));
-    let routes = match root {
-        Some(root) => routes.repo(&format!("git/trees/{ROOT}"), ok(&root)),
-        None => routes,
-    };
-    let routes = match formula {
-        Some(formula) => routes.repo(&format!("git/trees/{FORMULA}"), ok(&formula)),
-        None => routes,
-    };
-    match blob {
-        Some(blob) => routes.repo(&format!("git/blobs/{ALPHA}"), ok(&blob)),
-        None => routes,
-    }
-}
-
-#[test]
-fn commit_and_root_tree_faults() {
-    let commit = || json!({"tree": {"sha": ROOT}});
-    let root = |tree: Value| Some(tree);
-    for (commit, root, message) in [
-        (
-            json!({}),
-            None,
-            format!("Invalid commit tree sha at {HEAD}: \"\""),
-        ),
-        (
-            json!({"tree": "bad"}),
-            None,
-            format!("Invalid commit tree sha at {HEAD}: \"\""),
-        ),
-        (
-            json!({"tree": {"sha": "bad"}}),
-            None,
-            format!("Invalid commit tree sha at {HEAD}: \"bad\""),
-        ),
-        (
-            commit(),
-            root(json!({"tree": []})),
-            format!("Root tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            commit(),
-            root(json!({"truncated": null, "tree": []})),
-            format!("Root tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            commit(),
-            root(json!({"truncated": 0, "tree": []})),
-            format!("Root tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            commit(),
-            root(json!({"truncated": true, "tree": []})),
-            format!("Root tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            commit(),
-            root(json!({"truncated": false, "tree": "bad"})),
-            "Root tree payload missing tree list".into(),
-        ),
-        (
-            commit(),
-            root(tree(
-                &json!(["bad", {"type": "blob", "path": "Formula", "sha": FORMULA}]),
-            )),
-            format!("Formula tree not found at {HEAD}"),
-        ),
-        (
-            commit(),
-            root(tree(
-                &json!([{"type": "tree", "path": "Formula", "sha": "bad"}]),
-            )),
-            format!("Invalid Formula tree sha at {HEAD}: \"bad\""),
-        ),
-    ] {
-        assert_eq!(
-            failure(fetch_id(&tree_case(commit, root, None, None))),
-            message
-        );
-    }
-}
-
-#[test]
-fn formula_tree_and_blob_faults() {
-    let commit = || json!({"tree": {"sha": ROOT}});
-    let root = || {
-        Some(tree(
-            &json!([{"type": "tree", "path": "Formula", "sha": FORMULA}]),
-        ))
-    };
-    let alpha = || tree(&json!([{"type": "blob", "path": "a.rb", "sha": ALPHA}]));
-    for (formula, blob, message) in [
-        (
-            json!({"tree": []}),
-            None,
-            format!("Formula tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            json!({"truncated": 0, "tree": []}),
-            None,
-            format!("Formula tree truncated or unverified at {HEAD}"),
-        ),
-        (
-            json!({"truncated": false, "tree": "bad"}),
-            None,
-            "Formula tree payload missing tree list".into(),
-        ),
-        (
-            tree(&json!([{"type": "blob", "path": "a.rb", "sha": "bad"}])),
-            None,
-            "Invalid blob sha for a.rb: \"bad\"".into(),
-        ),
-        (
-            tree(&json!([{"type": "tree", "path": "sub", "sha": SUB}])),
-            None,
-            format!("No formula files found in tree {HEAD}:Formula"),
-        ),
-        (
-            tree(&json!([{"type": "blob", "path": "sub/a.rb", "sha": SUB}])),
-            None,
-            format!("No formula files found in tree {HEAD}:Formula"),
-        ),
-        (
-            alpha(),
-            Some(json!({"encoding": "utf-8", "content": "x"})),
-            "Unexpected blob encoding for a.rb".into(),
-        ),
-        (
-            alpha(),
-            Some(json!({"encoding": "base64", "content": 5})),
-            "Unexpected blob encoding for a.rb".into(),
-        ),
-        (
-            alpha(),
-            Some(json!({"encoding": "base64", "content": "!!!!"})),
-            "Invalid blob content for a.rb".into(),
-        ),
-        (
-            alpha(),
-            Some(json!({"encoding": "base64", "content": "QQ"})),
-            "Invalid blob content for a.rb".into(),
-        ),
-        (
-            alpha(),
-            Some(json!({"encoding": "base64", "content": "/w=="})),
-            "Invalid blob content for a.rb".into(),
-        ),
-        (
-            alpha(),
-            Some(blob("class A < Formula\nend\n")),
-            format!("{HEAD}:Formula/a.rb: missing both version and url declarations"),
-        ),
-    ] {
-        let got = failure(fetch_id(&tree_case(commit(), root(), Some(formula), blob)));
-        assert!(got.starts_with(&message), "{message}: {got}");
     }
 }

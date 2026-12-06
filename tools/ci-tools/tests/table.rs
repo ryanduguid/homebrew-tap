@@ -312,7 +312,17 @@ fn command_line_modes() {
         usage_error(cli(&jobs_only).0),
         "--run-json and --jobs-json must be supplied together"
     );
-    // Live mode refuses these before any request.
+    let mut no_formulae = table_args(root, &[]);
+    no_formulae[2] = s(&root.join("absent")).to_owned();
+    assert_eq!(
+        failure(cli(&no_formulae).0),
+        format!("No formula files found in {}", no_formulae[2])
+    );
+    assert!(failure(formula::load_dir(s(&root.join("run.json")))).starts_with("No formula files"));
+}
+
+#[test]
+fn live_mode_refuses_bad_input_before_any_request() {
     let bad_repo = ["ci-table", "--repo", "bad repo!"].map(String::from);
     assert_eq!(
         failure(cli(&bad_repo).0),
@@ -327,13 +337,6 @@ fn command_line_modes() {
             format!("--run-id must be an integer, not {id:?}")
         );
     }
-    let mut no_formulae = table_args(root, &[]);
-    no_formulae[2] = s(&root.join("absent")).to_owned();
-    assert_eq!(
-        failure(cli(&no_formulae).0),
-        format!("No formula files found in {}", no_formulae[2])
-    );
-    assert!(failure(formula::load_dir(s(&root.join("run.json")))).starts_with("No formula files"));
 }
 
 const ROWS: [&str; 2] = [
