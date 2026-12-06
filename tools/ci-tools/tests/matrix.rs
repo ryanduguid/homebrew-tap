@@ -2,7 +2,7 @@
 
 mod common;
 
-use ci_tools::{Error, matrix};
+use ci_tools::matrix;
 use common::*;
 use std::{fs, path::Path};
 
@@ -135,23 +135,26 @@ fn select_matrix_reads_changed_lines_and_appends() {
 }
 
 #[test]
-fn select_matrix_missing_dir_selects_nothing_and_unreadable_formula_fails() {
+fn select_matrix_missing_dir_and_unreadable_formula() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let root = tmp.path();
-    assert!(select(&root.join("absent"), &["Formula/a.rb"], true).is_empty());
+    // Every formula is due, so none found is a fault; with only changes due it
+    // means nothing changed.
+    assert_eq!(
+        failure(matrix::select(&root.join("absent"), &[], true)),
+        format!("no formulae found in {}", root.join("absent").display())
+    );
+    assert!(select(&root.join("absent"), &["Formula/a.rb"], false).is_empty());
 
     let fdir = root.join("Formula");
     fs::create_dir_all(fdir.join("dir.rb")).expect("mkdir");
-    match matrix::select(&fdir, &[], true) {
-        Err(Error::Io(message)) => assert_eq!(
-            message,
-            format!(
-                "IsADirectoryError: [Errno 21] Is a directory: '{}'",
-                fdir.join("dir.rb").display()
-            )
-        ),
-        other => panic!("expected IsADirectoryError, got {other:?}"),
-    }
+    assert_eq!(
+        failure(matrix::select(&fdir, &[], true)),
+        format!(
+            "{}: Is a directory (os error 21)",
+            fdir.join("dir.rb").display()
+        )
+    );
 }
 
 #[test]

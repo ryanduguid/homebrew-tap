@@ -12,26 +12,18 @@ pub fn run(args: &[&str]) -> (Result<(), Error>, String) {
     (result, String::from_utf8(out).expect("help is UTF-8"))
 }
 
-/// The message of a `ValueError`, failing on any other result.
-pub fn value_error<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
+/// The message of a failure, failing on any other result.
+pub fn failure<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
     match result {
-        Err(Error::Value(message)) => message,
-        other => panic!("expected ValueError, got {other:?}"),
-    }
-}
-
-/// The message of a `TypeError`, failing on any other result.
-pub fn type_error<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
-    match result {
-        Err(Error::Type(message)) => message,
-        other => panic!("expected TypeError, got {other:?}"),
+        Err(Error::Failed(message)) => message,
+        other => panic!("expected a failure, got {other:?}"),
     }
 }
 
 /// The message of a command-line error, failing on any other result.
 pub fn usage_error<T: std::fmt::Debug>(result: Result<T, Error>) -> String {
     match result {
-        Err(Error::Usage { message, .. }) => message,
+        Err(Error::Usage(message)) => message,
         other => panic!("expected a usage error, got {other:?}"),
     }
 }

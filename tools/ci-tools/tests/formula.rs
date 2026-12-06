@@ -3,10 +3,7 @@
 
 mod common;
 
-use ci_tools::{
-    Error,
-    formula::{self, Formula, parse_text, version_from_url},
-};
+use ci_tools::formula::{self, Formula, parse_text, version_from_url};
 use common::*;
 use std::{fs, path::Path};
 
@@ -92,7 +89,7 @@ fn explicit_version_and_archive_variants() {
 #[test]
 fn invalid_formulas_raise() {
     assert_eq!(
-        value_error(parse_text(
+        failure(parse_text(
             "bad",
             "class Bad < Formula\nend\n",
             "Formula/bad.rb"
@@ -100,18 +97,18 @@ fn invalid_formulas_raise() {
         "Formula/bad.rb: missing both version and url declarations"
     );
     assert_eq!(
-        value_error(version_from_url("https://example.com/archive.tar.gz")),
+        failure(version_from_url("https://example.com/archive.tar.gz")),
         "Could not extract version from formula URL: https://example.com/archive.tar.gz"
     );
     assert!(version_from_url("https://example.com/tool-1.2.3-a-b.tar.gz").is_err());
     assert!(version_from_url("https://example.com/tool-1.2.3-rc..1.tar.gz").is_err());
     assert_eq!(
-        value_error(parse_text(
+        failure(parse_text(
             "bad[1]",
             "  url \"https://example.com/tool-1.2.3.tar.gz\"\n",
             "x"
         )),
-        "Unsafe formula name: 'bad[1]'"
+        "Unsafe formula name: \"bad[1]\""
     );
     for bad in [
         "1.0.0[evil](https://x)",
@@ -122,15 +119,32 @@ fn invalid_formulas_raise() {
         let text =
             format!("  version \"{bad}\"\n  url \"https://example.com/tool-1.0.0.tar.gz\"\n");
         assert!(
-            value_error(parse_text("demo", &text, "x"))
+            failure(parse_text("demo", &text, "x"))
                 .starts_with("Unsafe formula version for demo: "),
             "{bad:?}"
         );
     }
     assert_eq!(
-        value_error(version_from_url("https://[::1/tool-1.0.0.tar.gz")),
-        "Invalid IPv6 URL"
+        failure(version_from_url("https://[::1/tool-1.0.0.tar.gz")),
+        "unsupported URL host: [::1"
     );
+    // urllib refused these hosts (bracket checks; NFKC of U+2100 gives `a/c`):
+    // they must stay refused. Valid literals and other non-ASCII hosts, which
+    // urllib accepted, are refused too.
+    for url in [
+        "https://[notipv6]/x-1.0.tar.gz",
+        "https://[v1]/x-1.0.tar.gz",
+        "https://[127.0.0.1]/x-1.0.tar.gz",
+        "https://h]/x-1.0.tar.gz",
+        "https://h\u{2100}/x-1.0.tar.gz",
+        "https://[::1]/x-1.0.tar.gz",
+        "https://\u{e9}.com/x-1.0.tar.gz",
+    ] {
+        assert!(
+            failure(version_from_url(url)).starts_with("unsupported URL host: "),
+            "{url}"
+        );
+    }
 }
 
 #[test]
@@ -150,14 +164,11 @@ fn parse_reads_files_with_universal_newlines() {
         })
     );
     let missing = tmp.path().join("missing.rb");
-    match formula::parse(s(&missing)) {
-        Err(Error::Io(message)) => assert_eq!(
-            message,
-            format!(
-                "FileNotFoundError: [Errno 2] No such file or directory: '{}'",
-                missing.display()
-            )
-        ),
-        other => panic!("expected FileNotFoundError, got {other:?}"),
-    }
+    assert_eq!(
+        failure(formula::parse(s(&missing))),
+        format!(
+            "{}: No such file or directory (os error 2)",
+            missing.display()
+        )
+    );
 }

@@ -1,7 +1,6 @@
 //! The Python behaviour the helpers reproduce, with values checked against CPython 3.12.
 
 use ci_tools::{Error, py};
-use serde_json::Value;
 use std::fs;
 
 #[test]
@@ -34,39 +33,6 @@ fn strings_split_strip_and_paths() {
 }
 
 #[test]
-fn repr_matches_python() {
-    assert_eq!(py::repr("a'b"), "\"a'b\"");
-    assert_eq!(py::repr("a'\"b"), "'a\\'\"b'");
-    assert_eq!(
-        py::repr("\\\t\n\r\x00\u{85}é\u{2028}\u{f0000}"),
-        "'\\\\\\t\\n\\r\\x00\\x85é\\u2028\\U000f0000'"
-    );
-    let cases = [
-        ("null", "None"),
-        ("true", "True"),
-        ("false", "False"),
-        ("-0", "0"),
-        (
-            "123456789012345678901234567890",
-            "123456789012345678901234567890",
-        ),
-        ("1.0", "1.0"),
-        ("-2.5e-7", "-2.5e-07"),
-        ("1e16", "1e+16"),
-        ("123.456", "123.456"),
-        ("0.0001", "0.0001"),
-        ("1e999", "inf"),
-        ("-1e999", "-inf"),
-        ("[1, \"a\", []]", "[1, 'a', []]"),
-        ("{\"b\": 1, \"a\": {}}", "{'b': 1, 'a': {}}"),
-    ];
-    for (json, expected) in cases {
-        let value: Value = serde_json::from_str(json).expect("valid JSON");
-        assert_eq!(py::repr_json(&value), expected, "{json}");
-    }
-}
-
-#[test]
 fn json_str_matches_json_dumps() {
     assert_eq!(
         py::json_str("\"\\\n\r\t\x08\x0c\x01\x7f~é😀"),
@@ -75,42 +41,16 @@ fn json_str_matches_json_dumps() {
 }
 
 #[test]
-fn file_errors_and_decoding() {
+fn read_text_refuses_invalid_utf8() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let decode = |bytes: &[u8]| {
-        let path = tmp.path().join("f");
-        fs::write(&path, bytes).expect("write");
-        match py::read_text(&path) {
-            Err(Error::Io(message)) => message,
-            other => panic!("expected a decode error, got {other:?}"),
-        }
-    };
+    let path = tmp.path().join("f");
+    fs::write(&path, b"ab\xff").expect("write");
     assert_eq!(
-        decode(b"ab\xff"),
-        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xff in position 2: invalid start byte"
-    );
-    assert_eq!(
-        decode(b"\xc3("),
-        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xc3 in position 0: invalid continuation byte"
-    );
-    assert_eq!(
-        decode(b"\xe2"),
-        "UnicodeDecodeError: 'utf-8' codec can't decode byte 0xe2 in position 0: unexpected end of data"
-    );
-    let other = std::io::Error::other("custom");
-    assert_eq!(
-        py::os_error(&other, "p"),
-        Error::Io("OSError: [Errno 0] custom: 'p'".into())
-    );
-    let denied = std::io::Error::from_raw_os_error(13);
-    assert_eq!(
-        py::os_error(&denied, "p"),
-        Error::Io("PermissionError: [Errno 13] Permission denied: 'p'".into())
-    );
-    let not_dir = std::io::Error::from_raw_os_error(20);
-    assert_eq!(
-        py::os_error(&not_dir, "p"),
-        Error::Io("NotADirectoryError: [Errno 20] Not a directory: 'p'".into())
+        py::read_text(&path),
+        Err(Error::Failed(format!(
+            "{}: invalid utf-8 sequence of 1 bytes from index 2",
+            path.display()
+        )))
     );
 }
 

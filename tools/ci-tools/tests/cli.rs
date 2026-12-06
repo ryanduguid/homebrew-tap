@@ -1,11 +1,13 @@
-//! Command-line parsing, which follows argparse; `test_module_main_guard` is ported
-//! as `help_exits_zero`.
+//! Command-line parsing: which arguments argparse accepted and which it refused
+//! with exit 2. `test_module_main_guard` is ported as `help_exits_zero`.
 
 mod common;
 
 use ci_tools::Error;
 use common::*;
 use std::{fs, process::Command};
+
+const USAGE: &str = "usage: ci-tools {verify-receipt,select-matrix} [--option value ...]\n";
 
 #[test]
 fn help_exits_zero() {
@@ -14,22 +16,10 @@ fn help_exits_zero() {
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(0));
-    assert!(String::from_utf8_lossy(&output.stdout).contains("{verify-receipt,select-matrix}"));
-
-    let (result, out) = run(&["-h", "nope"]);
-    assert_eq!(result, Ok(()));
-    assert!(out.ends_with(
-        "{verify-receipt,select-matrix} ...
-
-Homebrew workflow CI helpers.
-"
-    ));
-
-    let (result, out) = run(&["select-matrix", "--he"]);
-    assert_eq!(result, Ok(()));
-    assert!(out.starts_with(
-        "usage: ci-tools select-matrix [-h] --formula-dir FORMULA_DIR [--changed-paths-file"
-    ));
+    assert_eq!(String::from_utf8_lossy(&output.stdout), USAGE);
+    for args in [&["-h", "nope"][..], &["select-matrix", "--he"]] {
+        assert_eq!(run(args), (Ok(()), USAGE.to_owned()), "{args:?}");
+    }
 }
 
 #[test]
@@ -54,7 +44,7 @@ fn errors_exit_one_and_usage_errors_exit_two() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
-            "FileNotFoundError: [Errno 2] No such file or directory: '{}'\n",
+            "ci-tools: {}: No such file or directory (os error 2)\n",
             missing.display()
         )
     );
@@ -65,15 +55,26 @@ fn errors_exit_one_and_usage_errors_exit_two() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
-        "usage: ci-tools [-h] ...\nci-tools: error: the following arguments are required: command\n"
+        "ci-tools: usage error: a command is required\n"
     );
 }
 
-const ARGPARSE_ERRORS: [(&[&str], &str); 11] = [
-    (
-        &["nope"],
-        "argument command: invalid choice: 'nope' (choose from 'verify-receipt', 'select-matrix')",
-    ),
+#[test]
+fn non_utf8_arguments_are_usage_errors() {
+    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    let output = Command::new(env!("CARGO_BIN_EXE_ci-tools"))
+        .arg(OsStr::from_bytes(b"\xff"))
+        .output()
+        .expect("runs");
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "ci-tools: usage error: arguments must be UTF-8\n"
+    );
+}
+
+const USAGE_ERRORS: [(&[&str], &str); 11] = [
+    (&["nope"], "unknown command nope"),
     (
         &[
             "--x",
@@ -86,36 +87,30 @@ const ARGPARSE_ERRORS: [(&[&str], &str); 11] = [
             "o",
             "extra",
         ],
-        "unrecognized arguments: --x extra",
+        "unrecognised arguments: --x extra",
     ),
-    (
-        &["--", "select-matrix"],
-        "argument command: invalid choice: '--' (choose from 'verify-receipt', 'select-matrix')",
-    ),
+    (&["--", "select-matrix"], "unknown command --"),
     (
         &["select-matrix", "--formula-dir"],
-        "argument --formula-dir: expected one argument",
+        "--formula-dir needs a value",
     ),
     (
         &["select-matrix", "--formula-dir", "--ci-changed", "true"],
-        "argument --formula-dir: expected one argument",
+        "--formula-dir needs a value",
     ),
     (
         &["select-matrix", "--ci-changed", "maybe"],
-        "argument --ci-changed: invalid choice: 'maybe' (choose from 'true', 'false')",
+        "--ci-changed must be one of [\"true\", \"false\"]",
     ),
     (
         &["select-matrix", "--ci-changed", "true"],
-        "the following arguments are required: --formula-dir, --github-output",
+        "--formula-dir is required",
     ),
     (
         &["verify-receipt", "--form", "x"],
-        "ambiguous option: --form could match --formula, --formula-file",
+        "ambiguous option --form",
     ),
-    (
-        &["verify-receipt", "--form=x"],
-        "ambiguous option: --form=x could match --formula, --formula-file",
-    ),
+    (&["verify-receipt", "--form=x"], "ambiguous option --form=x"),
     (
         &[
             "select-matrix",
@@ -129,7 +124,7 @@ const ARGPARSE_ERRORS: [(&[&str], &str); 11] = [
             "--",
             "--x",
         ],
-        "unrecognized arguments: --bogus -- --x",
+        "unrecognised arguments: --bogus -- --x",
     ),
     (
         &[
@@ -142,15 +137,25 @@ const ARGPARSE_ERRORS: [(&[&str], &str); 11] = [
             "o",
             "-",
         ],
-        "unrecognized arguments: -",
+        "unrecognised arguments: -",
     ),
 ];
 
 #[test]
-fn argparse_errors() {
-    for (args, expected) in ARGPARSE_ERRORS {
-        assert_eq!(usage_error(run(args).0), expected, "{args:?}");
+fn usage_errors() {
+    for (args, expected) in USAGE_ERRORS {
+        let result = run(args).0;
+        assert_eq!(
+            result.as_ref().map_err(Error::exit_code),
+            Err(2),
+            "{args:?}"
+        );
+        assert_eq!(usage_error(result), expected, "{args:?}");
     }
+    assert_eq!(
+        Error::Usage("u".into()).to_string(),
+        "ci-tools: usage error: u"
+    );
 }
 
 #[test]
@@ -165,7 +170,7 @@ fn option_values_follow_argparse() {
             "select-matrix",
             "--formula-d",
             dir,
-            "--ci-changed=true",
+            "--ci-changed=false",
             "--github-output",
             s(&out),
         ]);
@@ -179,24 +184,17 @@ fn option_values_follow_argparse() {
         "--formula-dir",
         "F",
         "--ci-changed",
-        "true",
+        "false",
         "--github-output",
         s(&blocked),
     ]);
     assert_eq!(
         result.map_err(|error| error.to_string()),
         Err(format!(
-            "FileNotFoundError: [Errno 2] No such file or directory: '{}'",
+            "ci-tools: {}: No such file or directory (os error 2)",
             blocked.display()
         ))
     );
-}
-
-#[test]
-fn failures_print_the_python_exception_line() {
-    assert_eq!(Error::Value("v".into()).to_string(), "ValueError: v");
-    assert_eq!(Error::Type("t".into()).to_string(), "TypeError: t");
-    assert_eq!(Error::Type("t".into()).exit_code(), 1);
 }
 
 /// A writer that always fails, as a closed stdout would.
@@ -216,9 +214,7 @@ fn command_failures_propagate() {
     let args = |list: &[&str]| -> Vec<String> { list.iter().map(|a| (*a).to_owned()).collect() };
     assert_eq!(
         ci_tools::run(&args(&["select-matrix", "-h"]), &mut Closed),
-        Err(Error::Io(
-            "OSError: [Errno 32] Broken pipe: '<stdout>'".into()
-        ))
+        Err(Error::Failed("<stdout>: Broken pipe (os error 32)".into()))
     );
 
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -236,20 +232,14 @@ fn command_failures_propagate() {
         "--github-output",
         s(&out),
     ]);
-    assert!(result.is_err_and(|error| error.to_string().starts_with("FileNotFoundError")));
-
-    let fdir = root.join("Formula");
-    fs::create_dir_all(fdir.join("dir.rb")).expect("mkdir");
-    let (result, _) = run(&[
-        "select-matrix",
-        "--formula-dir",
-        s(&fdir),
-        "--ci-changed",
-        "true",
-        "--github-output",
-        s(&out),
-    ]);
-    assert!(result.is_err_and(|error| error.to_string().starts_with("IsADirectoryError")));
+    assert_eq!(
+        failure(result),
+        format!(
+            "{}: No such file or directory (os error 2)",
+            missing.display()
+        )
+    );
+    assert!(!out.exists());
 }
 
 #[test]

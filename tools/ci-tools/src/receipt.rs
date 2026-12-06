@@ -15,7 +15,7 @@ fn is_symlink(path: &Path) -> bool {
 /// Require `path` to be a directory that is not itself a symlink.
 fn real_dir<'a>(path: &'a Path, label: &str) -> Result<&'a Path, Error> {
     if is_symlink(path) || !path.is_dir() {
-        return Err(Error::Value(format!(
+        return Err(Error::Failed(format!(
             "Expected non-symlink {label} directory: {}",
             path.display()
         )));
@@ -23,8 +23,9 @@ fn real_dir<'a>(path: &'a Path, label: &str) -> Result<&'a Path, Error> {
     Ok(path)
 }
 
-fn repr_or_none(value: Option<&Value>) -> String {
-    value.map_or_else(|| "None".into(), py::repr_json)
+/// A receipt value for a message.
+fn shown(value: Option<&Value>) -> String {
+    value.map_or_else(|| "missing".into(), Value::to_string)
 }
 
 /// Check the receipt's `source` names this tap, formula file and version.
@@ -33,14 +34,14 @@ fn check_source(source: Option<&Value>, name: &str, version: &str, tap: &str) ->
         Some(Value::Object(source)) if source.get("tap").and_then(Value::as_str) == Some(tap) => {
             source
         }
-        _ => return Err(Error::Value(format!("Receipt tap mismatch for {name}"))),
+        _ => return Err(Error::Failed(format!("Receipt tap mismatch for {name}"))),
     };
     let path = source.get("path");
     if !matches!(path, Some(Value::String(p)) if py::name(&p.replace('\\', "/")) == format!("{name}.rb"))
     {
-        return Err(Error::Value(format!(
+        return Err(Error::Failed(format!(
             "Receipt source path mismatch for {name}: {}",
-            repr_or_none(path)
+            shown(path)
         )));
     }
     let stable = source
@@ -49,7 +50,9 @@ fn check_source(source: Option<&Value>, name: &str, version: &str, tap: &str) ->
         .and_then(|versions| versions.get("stable"))
         .and_then(Value::as_str);
     if stable != Some(version) {
-        return Err(Error::Value(format!("Receipt version mismatch for {name}")));
+        return Err(Error::Failed(format!(
+            "Receipt version mismatch for {name}"
+        )));
     }
     Ok(())
 }
@@ -64,7 +67,7 @@ pub fn verify(cellar: &str, name: &str, version: &str, tap: &str) -> Result<bool
     let formula_dir = resolved.join(name);
     real_dir(&formula_dir, "formula")?;
     let listing_error =
-        |error: std::io::Error| py::os_error(&error, &formula_dir.display().to_string());
+        |error: std::io::Error| py::io_error(&error, &formula_dir.display().to_string());
     let mut entries = fs::read_dir(&formula_dir)
         .map_err(listing_error)?
         .map(|entry| entry.map(|entry| entry.path()))
@@ -72,7 +75,7 @@ pub fn verify(cellar: &str, name: &str, version: &str, tap: &str) -> Result<bool
         .map_err(listing_error)?;
     entries.sort();
     if entries.len() != 1 {
-        return Err(Error::Value(format!(
+        return Err(Error::Failed(format!(
             "Expected 1 version directory under {}, found {}",
             formula_dir.display(),
             entries.len()
@@ -83,22 +86,21 @@ pub fn verify(cellar: &str, name: &str, version: &str, tap: &str) -> Result<bool
     let pattern = Regex::new(&format!(r"\A{}(?:_\d+)?\z", regex::escape(version)))
         .expect("an escaped version is a valid pattern");
     if !pattern.is_match(&dir_name) {
-        return Err(Error::Value(format!(
-            "Unexpected version directory {} for {name} {version}",
-            py::repr(&dir_name)
+        return Err(Error::Failed(format!(
+            "Unexpected version directory {dir_name:?} for {name} {version}"
         )));
     }
     let receipt = ver_dir.join("INSTALL_RECEIPT.json");
     if is_symlink(&receipt) || !receipt.is_file() {
-        return Err(Error::Value(format!(
+        return Err(Error::Failed(format!(
             "Expected non-symlink receipt file: {}",
             receipt.display()
         )));
     }
     let data: Value = serde_json::from_str(&py::read_text(&receipt)?)
-        .map_err(|error| Error::Io(format!("json.decoder.JSONDecodeError: {error}")))?;
+        .map_err(|error| Error::Failed(format!("{}: {error}", receipt.display())))?;
     let Value::Object(data) = data else {
-        return Err(Error::Type(format!(
+        return Err(Error::Failed(format!(
             "Expected JSON object in receipt: {}",
             receipt.display()
         )));
@@ -111,10 +113,10 @@ pub fn verify(cellar: &str, name: &str, version: &str, tap: &str) -> Result<bool
 fn poured(data: &Map<String, Value>, receipt: &Path) -> Result<bool, Error> {
     match data.get("poured_from_bottle") {
         Some(Value::Bool(poured)) => Ok(*poured),
-        other => Err(Error::Type(format!(
+        other => Err(Error::Failed(format!(
             "Invalid poured_from_bottle in {}: {}",
             receipt.display(),
-            repr_or_none(other)
+            shown(other)
         ))),
     }
 }

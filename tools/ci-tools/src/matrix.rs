@@ -43,6 +43,13 @@ pub fn select(
         available.insert(py::stem(&shown).to_owned(), py::read_text(&path)?);
     }
     if ci_changed {
+        // Every formula is due, so finding none is a fault, not an empty change.
+        if available.is_empty() {
+            return Err(Error::Failed(format!(
+                "no formulae found in {}",
+                formula_dir.display()
+            )));
+        }
         return Ok(available.into_keys().collect());
     }
     let mut dependents: HashMap<&str, BTreeSet<&str>> = HashMap::new();

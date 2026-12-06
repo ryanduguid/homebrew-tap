@@ -27,15 +27,11 @@ pub struct Formula {
 /// Reject a name or version outside the safe character sets.
 pub fn validate_metadata(name: &str, version: &str) -> Result<(), Error> {
     if !SAFE_NAME_RE.is_match(name) {
-        return Err(Error::Value(format!(
-            "Unsafe formula name: {}",
-            py::repr(name)
-        )));
+        return Err(Error::Failed(format!("Unsafe formula name: {name:?}")));
     }
     if !SAFE_VERSION_RE.is_match(version) {
-        return Err(Error::Value(format!(
-            "Unsafe formula version for {name}: {}",
-            py::repr(version)
+        return Err(Error::Failed(format!(
+            "Unsafe formula version for {name}: {version:?}"
         )));
     }
     Ok(())
@@ -78,7 +74,7 @@ pub fn version_from_url(url: &str) -> Result<String, Error> {
         }
         break;
     }
-    Err(Error::Value(format!(
+    Err(Error::Failed(format!(
         "Could not extract version from formula URL: {url}"
     )))
 }
@@ -89,7 +85,7 @@ pub fn parse_text(name: &str, text: &str, source: &str) -> Result<Formula, Error
         Some(found) => found[1].to_owned(),
         None => {
             let url = URL_RE.captures(text).ok_or_else(|| {
-                Error::Value(format!(
+                Error::Failed(format!(
                     "{source}: missing both version and url declarations"
                 ))
             })?;
