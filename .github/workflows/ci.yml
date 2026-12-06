@@ -120,12 +120,12 @@ jobs:
                   fi
                 fi
               done
-              python3 .github/scripts/render_ci_table.py \
+              tools/ci-tools/target/release/ci-tools ci-table \
                 --check-readme \
                 --strict-inventory \
                 --readme README.md \
                 --formula-dir "${tmpdir}/run-tree/Formula"
-              python3 .github/scripts/render_ci_table.py \
+              tools/ci-tools/target/release/ci-tools ci-table \
                 --check \
                 --run-json "${tmpdir}/run.json" \
                 --jobs-json "${tmpdir}/jobs.json" \
@@ -136,16 +136,16 @@ jobs:
                 --readme README.md \
                 --formula-dir "${tmpdir}/run-tree/Formula"
             else
-              python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir Formula
+              tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir Formula
             fi
           else
-            cited_run_id="$(python3 -c 'import pathlib, sys; sys.path.insert(0, ".github/scripts"); import render_ci_table as r; print(r.extract_cited_run_id(pathlib.Path("README.md").read_text(encoding="utf-8")))')"
+            cited_run_id="$(tools/ci-tools/target/release/ci-tools cited-run-id --readme README.md)"
             gh api "repos/${REPO}/actions/runs/${cited_run_id}" > "${tmpdir}/cited-run.json"
             cited_sha="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["head_sha"])' "${tmpdir}/cited-run.json")"
             git cat-file -e "${cited_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$cited_sha" || git fetch --no-tags --unshallow origin
             mkdir -p "${tmpdir}/cited-tree"
             git archive "$cited_sha" Formula | tar -x -C "${tmpdir}/cited-tree"
-            python3 .github/scripts/render_ci_table.py --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
+            tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
           fi
 
   test-formulae-formula:

@@ -7,7 +7,8 @@ use ci_tools::Error;
 use common::*;
 use std::{fs, process::Command};
 
-const USAGE: &str = "usage: ci-tools {verify-receipt,select-matrix} [--option value ...]\n";
+const USAGE: &str =
+    "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id} [--option [value] ...]\n";
 
 #[test]
 fn help_exits_zero() {
@@ -88,48 +89,62 @@ fn matrix_with(extra: &[&'static str]) -> Vec<&'static str> {
     MATRIX.iter().chain(extra).copied().collect()
 }
 
+/// (arguments after `MATRIX` or alone, whether to prefix `MATRIX`, message).
+const USAGE_CASES: [(&[&str], bool, &str); 14] = [
+    (&["nope"], false, "unknown command nope"),
+    (&["--x", "select-matrix"], false, "unknown command --x"),
+    (&["--", "select-matrix"], false, "unknown command --"),
+    (&["extra"], true, "unrecognised argument extra"),
+    (&["-"], true, "unrecognised argument -"),
+    (&["--", "--x"], true, "unrecognised argument --"),
+    (
+        &["select-matrix", "--formula-d", "F"],
+        false,
+        "unrecognised argument --formula-d",
+    ),
+    (
+        &["select-matrix", "--ci-changed=true"],
+        false,
+        "unrecognised argument --ci-changed=true",
+    ),
+    (
+        &["select-matrix", "--formula-dir"],
+        false,
+        "--formula-dir needs a value",
+    ),
+    (
+        &["select-matrix", "--ci-changed", "maybe"],
+        false,
+        "--ci-changed must be one of [\"true\", \"false\"]",
+    ),
+    (
+        &["select-matrix", "--ci-changed", "true"],
+        false,
+        "--formula-dir is required",
+    ),
+    (
+        &["select-matrix", "--formula-dir", "F"],
+        false,
+        "--ci-changed is required",
+    ),
+    (&["--formula-dir", "G"], true, "--formula-dir given twice"),
+    (
+        &["verify-receipt", "--formula", "x"],
+        false,
+        "--cellar is required",
+    ),
+];
+
 #[test]
 fn usage_errors() {
-    let cases: [(Vec<&str>, &str); 14] = [
-        (vec!["nope"], "unknown command nope"),
-        (vec!["--x", "select-matrix"], "unknown command --x"),
-        (vec!["--", "select-matrix"], "unknown command --"),
-        (matrix_with(&["extra"]), "unrecognised argument extra"),
-        (matrix_with(&["-"]), "unrecognised argument -"),
-        (matrix_with(&["--", "--x"]), "unrecognised argument --"),
-        (
-            vec!["select-matrix", "--formula-d", "F"],
-            "unrecognised argument --formula-d",
-        ),
-        (
-            vec!["select-matrix", "--ci-changed=true"],
-            "unrecognised argument --ci-changed=true",
-        ),
-        (
-            vec!["select-matrix", "--formula-dir"],
-            "--formula-dir needs a value",
-        ),
-        (
-            vec!["select-matrix", "--ci-changed", "maybe"],
-            "--ci-changed must be one of [\"true\", \"false\"]",
-        ),
-        (
-            vec!["select-matrix", "--ci-changed", "true"],
-            "--formula-dir is required",
-        ),
-        (
-            vec!["select-matrix", "--formula-dir", "F"],
-            "--ci-changed is required",
-        ),
-        (
-            matrix_with(&["--formula-dir", "G"]),
-            "--formula-dir given twice",
-        ),
-        (
-            vec!["verify-receipt", "--formula", "x"],
-            "--cellar is required",
-        ),
-    ];
+    let cases = USAGE_CASES.map(|(args, prefixed, message)| {
+        let args = if prefixed {
+            matrix_with(args)
+        } else {
+            args.to_vec()
+        };
+        (args, message)
+    });
     for (args, expected) in cases {
         let result = run(&args).0;
         assert_eq!(

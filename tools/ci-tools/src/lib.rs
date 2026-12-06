@@ -28,18 +28,35 @@
 //!   escapes such as `"\ud800"`, or nesting deeper than 128 levels (serde_json
 //!   refuses them; Python's `json` read them). Homebrew writes none of these.
 //! - A command-line argument that is not UTF-8 exits 2 with a usage message.
+//! - `ci-table` and `cited-run-id`, from `render_ci_table.py`: a README
+//!   citation with digits other than ASCII `0-9` (Python's `\d` took any
+//!   script's digits); a run `created_at` outside the extended ISO 8601 forms
+//!   `YYYY-MM-DD[T ]HH[:MM[:SS[.f]]]` with `Z` or an offset of hours, minutes
+//!   and whole seconds (Python's `fromisoformat` also took basic, week-date and
+//!   other-separator forms), or whose UTC year falls outside 1000 to 9999; a
+//!   run `conclusion` or `status` that is a JSON float, array or object (Python
+//!   printed its `str()` into the table); and an integer field beyond 64 bits.
 //!
 //! One output differs: a formula file name that is not UTF-8 appears in the
 //! `select-matrix` output with U+FFFD where Python wrote a `\udcXX` escape.
 //! Such a formula fails later in both versions (brew and the name check refuse
 //! it).
 
+pub mod eval;
 pub mod formula;
 pub mod matrix;
 pub mod py;
 pub mod receipt;
+pub mod runs;
+pub mod table;
 
-use std::{collections::HashMap, fmt, fs::OpenOptions, io::Write, path::Path};
+use std::{
+    collections::HashMap,
+    fmt,
+    fs::{self, OpenOptions},
+    io::Write,
+    path::Path,
+};
 
 const HELP: [&str; 2] = ["-h", "--help"];
 
@@ -75,12 +92,14 @@ enum Arg {
     Optional,
     /// Required, and one of these values.
     Choice(&'static [&'static str]),
+    /// A flag that takes no value.
+    Switch,
 }
 
 /// A command's options, and its handler.
 type Opts = &'static [(&'static str, Arg)];
 type Values = HashMap<&'static str, String>;
-type Handler = fn(&Values) -> Result<(), Error>;
+type Handler = fn(&Values, &mut dyn Write) -> Result<(), Error>;
 
 const RECEIPT_OPTS: Opts = &[
     ("--cellar", Arg::Required),
@@ -95,6 +114,21 @@ const MATRIX_OPTS: Opts = &[
     ("--ci-changed", Arg::Choice(&["true", "false"])),
     ("--github-output", Arg::Required),
 ];
+const TABLE_OPTS: Opts = &[
+    ("--formula-dir", Arg::Optional),
+    ("--readme", Arg::Optional),
+    ("--repo", Arg::Optional),
+    ("--branch", Arg::Optional),
+    ("--run-id", Arg::Optional),
+    ("--run-json", Arg::Optional),
+    ("--jobs-json", Arg::Optional),
+    ("--logs-dir", Arg::Optional),
+    ("--strict-inventory", Arg::Switch),
+    ("--write", Arg::Switch),
+    ("--check", Arg::Switch),
+    ("--check-readme", Arg::Switch),
+];
+const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
 
 /// The options after the command: each a full flag name followed by its value.
 /// `None` when help was asked for.
@@ -108,9 +142,12 @@ fn parse_options(opts: Opts, args: &[String]) -> Result<Option<Values>, Error> {
         let Some(&(flag, kind)) = opts.iter().find(|(flag, _)| flag == arg) else {
             return Err(Error::Usage(format!("unrecognised argument {arg}")));
         };
-        let value = rest
-            .next()
-            .ok_or_else(|| Error::Usage(format!("{flag} needs a value")))?;
+        let value = match kind {
+            Arg::Switch => &String::new(),
+            _ => rest
+                .next()
+                .ok_or_else(|| Error::Usage(format!("{flag} needs a value")))?,
+        };
         if let Arg::Choice(choices) = kind
             && !choices.contains(&value.as_str())
         {
@@ -120,10 +157,9 @@ fn parse_options(opts: Opts, args: &[String]) -> Result<Option<Values>, Error> {
             return Err(Error::Usage(format!("{flag} given twice")));
         }
     }
-    if let Some((flag, _)) = opts
-        .iter()
-        .find(|(flag, kind)| !matches!(kind, Arg::Optional) && !values.contains_key(flag))
-    {
+    if let Some((flag, _)) = opts.iter().find(|(flag, kind)| {
+        matches!(kind, Arg::Required | Arg::Choice(_)) && !values.contains_key(flag)
+    }) {
         return Err(Error::Usage(format!("{flag} is required")));
     }
     Ok(Some(values))
@@ -140,7 +176,7 @@ fn append_output(path: &str, text: &str) -> Result<(), Error> {
         .map_err(|error| py::io_error(&error, &path))
 }
 
-fn verify_receipt(values: &Values) -> Result<(), Error> {
+fn verify_receipt(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
     let spec = formula::parse(&py::path_str(&values["--formula-file"]))?;
     if spec.name != values["--formula"] {
         return Err(Error::Failed(format!(
@@ -158,7 +194,7 @@ fn verify_receipt(values: &Values) -> Result<(), Error> {
     append_output(&values["--github-output"], &format!("poured={poured}\n"))
 }
 
-fn select_matrix(values: &Values) -> Result<(), Error> {
+fn select_matrix(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
     let changed = match values.get("--changed-paths-file") {
         Some(path) => py::read_text(Path::new(&py::path_str(path)))?,
         None => String::new(),
@@ -171,6 +207,101 @@ fn select_matrix(values: &Values) -> Result<(), Error> {
     append_output(&values["--github-output"], &matrix::outputs(&selected))
 }
 
+/// Write `text` to `out`, as stdout.
+fn print(out: &mut dyn Write, text: &str) -> Result<(), Error> {
+    writeln!(out, "{text}").map_err(|error| py::io_error(&error, "<stdout>"))
+}
+
+/// `render_ci_table.py --check-readme`: report each fault in the README's table.
+fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> Result<(), Error> {
+    let formulas = formula::load_dir(&get("--formula-dir", "Formula"))?;
+    let readme = get("--readme", "README.md");
+    let errors = table::check_readme(
+        &py::read_text(Path::new(&readme))?,
+        &formulas,
+        values.contains_key("--strict-inventory"),
+        &get("--repo", "ryanduguid/homebrew-tap"),
+        &get("--branch", "main"),
+    );
+    for error in &errors {
+        eprintln!("{error}");
+    }
+    match errors.len() {
+        0 => Ok(()),
+        count => Err(Error::Failed(format!(
+            "{readme}: {count} problems in the CI table"
+        ))),
+    }
+}
+
+/// `render_ci_table.py`: render the table from a run, then print it, write it
+/// into the README or check the README against it.
+fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    let get = |flag: &str, default: &'static str| {
+        values.get(flag).map_or(default, String::as_str).to_owned()
+    };
+    let modes = ["--write", "--check", "--check-readme"].map(|mode| values.contains_key(mode));
+    if modes.iter().filter(|on| **on).count() > 1 {
+        return Err(Error::Usage(
+            "choose one of --write, --check and --check-readme".into(),
+        ));
+    }
+    if modes[2] {
+        return check_readme(values, get);
+    }
+    let (Some(run_json), Some(jobs_json)) = (values.get("--run-json"), values.get("--jobs-json"))
+    else {
+        if values.contains_key("--run-json") || values.contains_key("--jobs-json") {
+            return Err(Error::Usage(
+                "--run-json and --jobs-json must be supplied together".into(),
+            ));
+        }
+        return Err(Error::Failed(
+            "live mode is not available yet; pass --run-json and --jobs-json".into(),
+        ));
+    };
+    let formulas = formula::load_dir(&get("--formula-dir", "Formula"))?;
+    let (run, jobs, logs) = runs::load_offline(
+        run_json,
+        jobs_json,
+        values.get("--logs-dir").map(String::as_str),
+    )?;
+    let rows = table::build_rows(&formulas, &jobs, &logs, run.conclusion.as_deref());
+    let block = table::render(
+        &run,
+        &rows,
+        &get("--repo", "ryanduguid/homebrew-tap"),
+        &get("--branch", "main"),
+    )?;
+    match modes {
+        [true, ..] => update_readme(&get("--readme", "README.md"), &block, true),
+        [_, true, _] => update_readme(&get("--readme", "README.md"), &block, false),
+        _ => print(out, &block),
+    }
+}
+
+/// Write `block` into the README's table, or (`write` false) check that it is there.
+fn update_readme(readme: &str, block: &str, write: bool) -> Result<(), Error> {
+    let current = py::read_text(Path::new(readme))?;
+    let expected = table::replace_block(&current, block)?;
+    if write {
+        return fs::write(readme, expected).map_err(|error| py::io_error(&error, readme));
+    }
+    if current == expected {
+        return Ok(());
+    }
+    eprintln!("--- {readme}\n+++ rendered\n{block}");
+    Err(Error::Failed(format!(
+        "{readme}: the CI table differs from the rendered run"
+    )))
+}
+
+/// `extract_cited_run_id`: print the run the README's table cites.
+fn cited_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    let readme = py::read_text(Path::new(&values["--readme"]))?;
+    print(out, &table::cited_run_id(&readme)?)
+}
+
 /// Run the command line `args` (program name excluded); help goes to `out`.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
     let Some((command, rest)) = args.split_first() else {
@@ -179,19 +310,20 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
     let (opts, handler): (Opts, Handler) = match command.as_str() {
         "verify-receipt" => (RECEIPT_OPTS, verify_receipt),
         "select-matrix" => (MATRIX_OPTS, select_matrix),
+        "ci-table" => (TABLE_OPTS, ci_table),
+        "cited-run-id" => (CITED_OPTS, cited_run_id),
         help if HELP.contains(&help) => return help_text(out),
         _ => return Err(Error::Usage(format!("unknown command {command}"))),
     };
     match parse_options(opts, rest)? {
-        Some(values) => handler(&values),
+        Some(values) => handler(&values, out),
         None => help_text(out),
     }
 }
 
 fn help_text(out: &mut dyn Write) -> Result<(), Error> {
-    writeln!(
+    print(
         out,
-        "usage: ci-tools {{verify-receipt,select-matrix}} [--option value ...]"
+        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id} [--option [value] ...]",
     )
-    .map_err(|error| py::io_error(&error, "<stdout>"))
 }

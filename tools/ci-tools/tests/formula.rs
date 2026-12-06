@@ -164,7 +164,8 @@ fn parse_reads_files_with_universal_newlines() {
         formula::parse(s(&path)),
         Ok(Formula {
             name: "crlf".into(),
-            version: "1.0.0".into()
+            version: "1.0.0".into(),
+            bottles: vec![],
         })
     );
     let missing = tmp.path().join("missing.rb");
