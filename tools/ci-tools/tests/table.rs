@@ -278,6 +278,13 @@ fn write_and_check_the_readme() {
     assert!(failure(cli(&table_args(root, &["--check"])).0).starts_with("Expected exactly 1"));
 }
 
+/// The citation of the run before the one `run_value` describes.
+fn older_citation() -> String {
+    CITATION
+        .replace("run #3 (`7`)", "run #2 (`6`)")
+        .replace("runs/7", "runs/6")
+}
+
 #[test]
 fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -286,9 +293,7 @@ fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
     let path = root.join("README.md");
     let alpha = format!("| `alpha` | 1.0 | {PASS} | {TAGS} (poured in CI) |");
     let beta = format!("| `beta` | 2.0 | {PASS} | Source only |");
-    let older = CITATION
-        .replace("run #3 (`7`)", "run #2 (`6`)")
-        .replace("runs/7", "runs/6");
+    let older = older_citation();
     let current = block(&[&alpha, &beta]);
     let check = |text: &str, extra: &[&str]| {
         fs::write(&path, readme(&text.replace(CITATION, &older))).expect("write");
@@ -320,7 +325,20 @@ fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
         failure(check(&stale_row, &rows_only)),
         format!("{}: the CI table differs from the rendered run", s(&path))
     );
-    // The README's citation must still cite a run of this repository on the branch.
+}
+
+#[test]
+fn the_pull_request_check_still_needs_a_well_formed_citation() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let root = tmp.path();
+    tree(root, &run_value(), &all_split());
+    let path = root.join("README.md");
+    let alpha = format!("| `alpha` | 1.0 | {PASS} | {TAGS} (poured in CI) |");
+    let beta = format!("| `beta` | 2.0 | {PASS} | Source only |");
+    let older = older_citation();
+    let current = block(&[&alpha, &beta]);
+    let rows_only = ["--check", "--ignore-citation"];
+    // The README's citation must cite a run of this repository on the branch.
     for bad in [
         older.replace("ryanduguid/homebrew-tap", "other/tap"),
         older.replace("runs/6", "runs/5"),
