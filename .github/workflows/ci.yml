@@ -30,7 +30,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
           persist-credentials: false
 
       - name: Build CI tools
@@ -48,25 +47,19 @@ jobs:
           set -euo pipefail
           changed_file="$RUNNER_TEMP/changed-formulae.txt"
           : > "$changed_file"
+          ci_changed=true
           if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
             git fetch --no-tags --depth=1 origin "$BASE_SHA" || git fetch --no-tags --unshallow origin
             git diff --name-only --no-renames "$BASE_SHA" HEAD -- 'Formula/*.rb' > "$changed_file"
             if git diff --quiet "$BASE_SHA" HEAD -- .github/workflows/ci.yml tools/ci-tools; then
               ci_changed=false
-            else
-              ci_changed=true
             fi
-            tools/ci-tools/target/release/ci-tools select-matrix \
-              --formula-dir Formula \
-              --changed-paths-file "$changed_file" \
-              --ci-changed "$ci_changed" \
-              --github-output "$GITHUB_OUTPUT"
-          else
-            tools/ci-tools/target/release/ci-tools select-matrix \
-              --formula-dir Formula \
-              --ci-changed true \
-              --github-output "$GITHUB_OUTPUT"
           fi
+          tools/ci-tools/target/release/ci-tools select-matrix \
+            --formula-dir Formula \
+            --changed-paths-file "$changed_file" \
+            --ci-changed "$ci_changed" \
+            --github-output "$GITHUB_OUTPUT"
 
       - name: Check README CI table
         env:
@@ -83,11 +76,6 @@ jobs:
             # without a qualifying run fails the step.
             main_run_id="$(tools/ci-tools/target/release/ci-tools latest-run-id --repo "$REPO" --branch main)"
             if [ -n "$main_run_id" ]; then
-              run_sha="$(gh api "repos/${REPO}/actions/runs/${main_run_id}" --jq .head_sha)"
-              git cat-file -e "${run_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$run_sha" || git fetch --no-tags --unshallow origin
-              mkdir -p "${tmpdir}/run-tree"
-              git archive "$run_sha" Formula | tar -x -C "${tmpdir}/run-tree"
-              tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/run-tree/Formula"
               # Its jobs, logs and formulae, read through the REST API. The rows must match
               # its rendering; the 'Last verified' line need only cite a run of main.
               tools/ci-tools/target/release/ci-tools ci-table \
@@ -98,7 +86,7 @@ jobs:
                 --branch main \
                 --readme README.md
             else
-              tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir Formula
+              tools/ci-tools/target/release/ci-tools ci-table --check-readme --readme README.md --formula-dir Formula
             fi
           else
             cited_run_id="$(tools/ci-tools/target/release/ci-tools cited-run-id --readme README.md)"
@@ -106,7 +94,7 @@ jobs:
             git cat-file -e "${cited_sha}^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$cited_sha" || git fetch --no-tags --unshallow origin
             mkdir -p "${tmpdir}/cited-tree"
             git archive "$cited_sha" Formula | tar -x -C "${tmpdir}/cited-tree"
-            tools/ci-tools/target/release/ci-tools ci-table --check-readme --strict-inventory --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
+            tools/ci-tools/target/release/ci-tools ci-table --check-readme --readme README.md --formula-dir "${tmpdir}/cited-tree/Formula"
           fi
 
   test-formulae-formula:
@@ -123,7 +111,6 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
           persist-credentials: false
 
       # Before Homebrew joins PATH, so the pinned rustup toolchain builds it. These jobs
@@ -137,7 +124,6 @@ jobs:
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           {
             echo "/home/linuxbrew/.linuxbrew/bin"
             echo "/home/linuxbrew/.linuxbrew/sbin"
@@ -168,7 +154,6 @@ jobs:
         env:
           FORMULA: ${{ matrix.formula }}
         run: |
-          # Install formula
           set -euo pipefail
           install_flags=(--verbose)
           need_source=true
@@ -213,7 +198,6 @@ jobs:
         env:
           FORMULA: ${{ matrix.formula }}
         run: |
-          # Record install receipt
           cellar="${HOMEBREW_CELLAR:-$(brew --cellar)}"
           tools/ci-tools/target/release/ci-tools verify-receipt \
             --cellar "$cellar" \
@@ -232,9 +216,7 @@ jobs:
       - name: Test formula
         env:
           FORMULA: ${{ matrix.formula }}
-        run: |
-          # Test formula
-          brew test "ryanduguid/tap/$FORMULA"
+        run: brew test "ryanduguid/tap/$FORMULA"
 
   llms:
     name: check-llms

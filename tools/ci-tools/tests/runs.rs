@@ -7,18 +7,6 @@ use common::*;
 use serde_json::{Value, json};
 use std::fs;
 
-pub const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
-
-fn run_value() -> Value {
-    json!({
-        "id": 7, "run_attempt": 2, "run_number": 3, "name": "Test Homebrew formulae",
-        "path": ".github/workflows/ci.yml", "head_branch": "main", "head_sha": SHA,
-        "head_repository": {"full_name": "ryanduguid/homebrew-tap"}, "event": "push",
-        "status": "completed", "conclusion": "success", "created_at": "2026-12-05T15:43:13Z",
-        "html_url": "https://github.com/ryanduguid/homebrew-tap/actions/runs/7"
-    })
-}
-
 /// `run_value` with the fields in `changes` (JSON text) replaced; `"<drop>"` removes one.
 fn with(changes: &str) -> Value {
     let changes: Value = serde_json::from_str(changes).expect("JSON");

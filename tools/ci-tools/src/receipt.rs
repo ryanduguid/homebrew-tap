@@ -68,12 +68,11 @@ pub fn verify(cellar: &str, name: &str, version: &str, tap: &str) -> Result<bool
     real_dir(&formula_dir, "formula")?;
     let listing_error =
         |error: std::io::Error| py::io_error(&error, &formula_dir.display().to_string());
-    let mut entries = fs::read_dir(&formula_dir)
+    let entries = fs::read_dir(&formula_dir)
         .map_err(listing_error)?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<Result<Vec<PathBuf>, _>>()
         .map_err(listing_error)?;
-    entries.sort();
     if entries.len() != 1 {
         return Err(Error::Failed(format!(
             "Expected 1 version directory under {}, found {}",

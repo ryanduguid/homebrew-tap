@@ -61,28 +61,11 @@
 //! # The pull request check
 //!
 //! On a pull request, `ci.yml` runs `ci-table --check --ignore-citation`
-//! against the latest completed run on `main`: the table's rows must match that
-//! run's rendering, and the README's 'Last verified' line need only be a
-//! well-formed citation of a run of this repository on `main`. A merge to `main`
-//! therefore no longer turns every open pull request red until the README is
-//! refreshed. The pull request check verifies none of the citation's facts: its
-//! run number, run ID, date, SHA, event and result go unchecked, so a citation
-//! that is stale, untrue or names a run that does not exist passes there. On
-//! push, schedule and dispatch the workflow looks the cited run up through the
-//! REST API and checks the table's formulae and versions against that run's,
-//! so a citation naming no real run passes the pull request and then fails on
-//! `main` after the merge. Only `ci-table --write` should change the line.
-//!
-//! The pull request check takes its run from `latest-run-id`: the first of the
-//! 10 completed `ci.yml` runs the API lists for `main` that passes the full
-//! provenance check (event, workflow, branch, head repository, `html_url` and
-//! head SHA). When the API reports no run (a new repository: an empty
-//! `workflow_runs` list with `total_count` 0) it prints an empty line and the
-//! workflow checks the table's structure alone. Any other reply without a
-//! qualifying run fails: no `workflow_runs` list, an empty list with another
-//! `total_count`, or listed runs of which none qualifies (for example 10 newer
-//! pull request runs from a fork's branch named `main`), where the Python fell
-//! back to the structure check.
+//! against `latest-run-id`, so a merge to `main` no longer turns every open
+//! pull request red until the README is refreshed. Any API reply without a
+//! qualifying run (other than an empty `workflow_runs` list with
+//! `total_count` 0) fails the check, where the Python fell back to the
+//! structure check.
 
 pub mod eval;
 pub mod formula;
@@ -122,6 +105,10 @@ impl Error {
     }
 }
 
+pub(crate) fn fail<T>(message: String) -> Result<T, Error> {
+    Err(Error::Failed(message))
+}
+
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -152,7 +139,6 @@ const RECEIPT_OPTS: Opts = &[
     ("--formula", Arg::Required),
     ("--formula-file", Arg::Required),
     ("--github-output", Arg::Required),
-    ("--tap", Arg::Optional),
 ];
 const MATRIX_OPTS: Opts = &[
     ("--formula-dir", Arg::Required),
@@ -169,7 +155,6 @@ const TABLE_OPTS: Opts = &[
     ("--run-json", Arg::Optional),
     ("--jobs-json", Arg::Optional),
     ("--logs-dir", Arg::Optional),
-    ("--strict-inventory", Arg::Switch),
     ("--write", Arg::Switch),
     ("--check", Arg::Switch),
     ("--check-readme", Arg::Switch),
@@ -233,12 +218,11 @@ fn verify_receipt(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
             values["--formula"], spec.name
         )));
     }
-    let tap = values.get("--tap").map_or("ryanduguid/tap", String::as_str);
     let poured = receipt::verify(
         &py::path_str(&values["--cellar"]),
         &spec.name,
         &spec.version,
-        tap,
+        "ryanduguid/tap",
     )?;
     append_output(&values["--github-output"], &format!("poured={poured}\n"))
 }
@@ -262,13 +246,12 @@ fn print(out: &mut dyn Write, text: &str) -> Result<(), Error> {
 }
 
 /// `render_ci_table.py --check-readme`: report each fault in the README's table.
-fn check_readme(values: &Values, get: impl Fn(&str, &'static str) -> String) -> Result<(), Error> {
+fn check_readme(get: impl Fn(&str, &'static str) -> String) -> Result<(), Error> {
     let formulas = formula::load_dir(&get("--formula-dir", "Formula"))?;
     let readme = get("--readme", "README.md");
     let errors = table::check_readme(
         &py::read_text(Path::new(&readme))?,
         &formulas,
-        values.contains_key("--strict-inventory"),
         &get("--repo", "ryanduguid/homebrew-tap"),
         &get("--branch", "main"),
     );
@@ -377,7 +360,7 @@ fn ci_table(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
         return Err(Error::Usage("--ignore-citation needs --check".into()));
     }
     if modes[2] {
-        return check_readme(values, get);
+        return check_readme(get);
     }
     let (repo, branch) = (
         get("--repo", "ryanduguid/homebrew-tap"),

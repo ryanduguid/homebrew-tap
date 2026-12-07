@@ -86,7 +86,6 @@ jobs:
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           {
             echo "/home/linuxbrew/.linuxbrew/bin"
             echo "/home/linuxbrew/.linuxbrew/sbin"
@@ -139,7 +138,6 @@ jobs:
 
       - name: Configure Homebrew on Linux
         run: |
-          eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           {
             echo "/home/linuxbrew/.linuxbrew/bin"
             echo "/home/linuxbrew/.linuxbrew/sbin"
