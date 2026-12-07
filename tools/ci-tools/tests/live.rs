@@ -11,9 +11,7 @@ use serde_json::{Value, json};
 
 #[test]
 fn latest_run_skips_forks_and_follows_log_redirects() {
-    let runs_url = format!(
-        "{API}/repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10"
-    );
+    let runs_url = runs_url();
     let fork = run_payload(
         &json!({"id": 99, "event": "pull_request", "head_repository": {"full_name": "other/tap"}}),
     );

@@ -4,6 +4,7 @@
 use crate::{
     Error,
     eval::Job,
+    fail,
     formula::{self, Formula},
     https::{self, Reply, Transport},
     runs::{self, Bundle, COMMIT_SHA_RE, JobKey, Run},
@@ -25,10 +26,6 @@ static BRANCH_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9._/-]+\z").expect("valid pattern"));
 static NEXT_LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"<([^>]+)>\s*;\s*rel="next""#).expect("valid pattern"));
-
-fn fail<T>(message: String) -> Result<T, Error> {
-    Err(Error::Failed(message))
-}
 
 /// `GH_TOKEN or GITHUB_TOKEN`: the first that is set and not empty.
 pub fn token(gh_token: Option<String>, github_token: Option<String>) -> Option<String> {

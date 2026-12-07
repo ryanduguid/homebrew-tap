@@ -48,11 +48,6 @@ fn base() -> String {
     format!("actions/runs/{RUN_ID}/attempts/1/jobs")
 }
 
-/// The first jobs page.
-fn p1() -> String {
-    format!("{}?per_page=100", base())
-}
-
 /// The second jobs page.
 fn p2() -> String {
     format!("{}?per_page=100&page=2", base())
@@ -83,7 +78,7 @@ fn first() -> Reply {
 #[test]
 fn job_pages_are_followed() {
     let good = with_formulae(paged(vec![
-        (p1(), first()),
+        (jobs_path(), first()),
         (
             p2(),
             page(
@@ -110,7 +105,7 @@ fn inconsistent_job_pages_are_refused() {
     assert_page_faults(vec![
         (
             vec![(
-                p1(),
+                jobs_path(),
                 page(
                     body(2, json!([])),
                     Some("<https://evil.invalid/j?p=2>; rel=\"next\"".into()),
@@ -119,11 +114,17 @@ fn inconsistent_job_pages_are_refused() {
             "Unexpected pagination target: \"https://evil.invalid/j?p=2\"".into(),
         ),
         (
-            vec![(p1(), first()), (p2(), page(body(3, json!([])), None))],
+            vec![
+                (jobs_path(), first()),
+                (p2(), page(body(3, json!([])), None)),
+            ],
             "Inconsistent jobs total_count: 3 != 2".into(),
         ),
         (
-            vec![(p1(), page(body(5, json!([job(10, "ubuntu-latest")])), None))],
+            vec![(
+                jobs_path(),
+                page(body(5, json!([job(10, "ubuntu-latest")])), None),
+            )],
             "Incomplete jobs response: 1 != 5".into(),
         ),
     ]);
@@ -133,32 +134,38 @@ fn inconsistent_job_pages_are_refused() {
 fn malformed_job_pages_are_refused() {
     assert_page_faults(vec![
         (
-            vec![(p1(), page(json!({"jobs": []}).to_string(), None))],
+            vec![(jobs_path(), page(json!({"jobs": []}).to_string(), None))],
             "Jobs payload missing total_count".into(),
         ),
         (
             vec![(
-                p1(),
+                jobs_path(),
                 page(json!({"total_count": null, "jobs": []}).to_string(), None),
             )],
             "Invalid integer for jobs total_count: null".into(),
         ),
         (
             vec![(
-                p1(),
+                jobs_path(),
                 page(json!({"total_count": 0, "jobs": "bad"}).to_string(), None),
             )],
             "Jobs payload missing jobs list".into(),
         ),
         (
             vec![
-                (p1(), first()),
+                (jobs_path(), first()),
                 (
                     p2(),
-                    page(body(2, json!([job(11, "macos-latest")])), Some(link(&p1()))),
+                    page(
+                        body(2, json!([job(11, "macos-latest")])),
+                        Some(link(&jobs_path())),
+                    ),
                 ),
             ],
-            format!("Pagination loop detected at {API}/repos/{REPO}/{}", p1()),
+            format!(
+                "Pagination loop detected at {API}/repos/{REPO}/{}",
+                jobs_path()
+            ),
         ),
     ]);
 }
@@ -168,7 +175,7 @@ fn endless_job_pages_are_capped() {
     let endless: Vec<_> = (1..=MAX_JOB_PAGES + 1)
         .map(|n| {
             let path = if n == 1 {
-                p1()
+                jobs_path()
             } else {
                 format!("{}?per_page=100&page={n}", base())
             };

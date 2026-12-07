@@ -8,7 +8,7 @@
 //! only to addresses its resolver checked, times out and caps each body at
 //! [`MAX_RESPONSE_BYTES`]. No error message contains a request header.
 
-use crate::{Error, py};
+use crate::{Error, fail, py};
 use std::{collections::HashMap, net::IpAddr, time::Duration};
 use ureq::{
     Agent,
@@ -40,10 +40,6 @@ pub struct Reply {
 /// One HTTPS GET of a checked URL, following no redirect.
 pub trait Transport {
     fn get(&self, url: &str, headers: &[(&'static str, String)]) -> Result<Reply, Error>;
-}
-
-fn fail<T>(message: String) -> Result<T, Error> {
-    Err(Error::Failed(message))
 }
 
 /// True for a host that is an IP address or could be read as one: the last

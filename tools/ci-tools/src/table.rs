@@ -3,6 +3,7 @@
 use crate::{
     Error,
     eval::{self, Job, Outcome, ParsedLog},
+    fail,
     formula::{self, Formula},
     matrix::EXPECTED_OSES,
     py,
@@ -29,10 +30,6 @@ static CITATION_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static SHORT_SHA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[0-9a-f]{7,40}\z").expect("valid pattern"));
-
-fn fail<T>(message: String) -> Result<T, Error> {
-    Err(Error::Failed(message))
-}
 
 /// `_summarize_status`.
 fn summarise(ubuntu: &str, macos: &str) -> String {
@@ -313,13 +310,7 @@ fn header_errors(lines: &[&str], repo: &str, branch: &str, errors: &mut Vec<Stri
 }
 
 /// `check_readme_structure`: what is wrong with the README's table.
-pub fn check_readme(
-    readme: &str,
-    formulas: &[Formula],
-    strict: bool,
-    repo: &str,
-    branch: &str,
-) -> Vec<String> {
+pub fn check_readme(readme: &str, formulas: &[Formula], repo: &str, branch: &str) -> Vec<String> {
     let lines = match block_lines(readme) {
         Ok(lines) => lines,
         Err(Error::Failed(message) | Error::Usage(message)) => return vec![message],
@@ -344,7 +335,7 @@ pub fn check_readme(
     if !unknown.is_empty() {
         errors.push(format!("Table references unknown formulas: {unknown:?}"));
     }
-    if strict && !seen.iter().eq(formulas.iter().map(|f| &f.name)) {
+    if !seen.iter().eq(formulas.iter().map(|f| &f.name)) {
         errors.push("Table formula list does not match Formula directory".into());
     }
     errors

@@ -3,7 +3,7 @@
 use crate::{
     Error,
     eval::{AGGREGATOR_STEP, Job},
-    py,
+    fail, py,
 };
 use regex::Regex;
 use serde_json::Value;
@@ -226,7 +226,6 @@ pub fn parse_run(payload: &Value) -> Result<Run, Error> {
 /// `validate_run_provenance`: the run is this repository's `ci.yml` on
 /// `branch`, from a permitted event.
 pub fn check_provenance(run: &Run, repo: &str, branch: &str) -> Result<(), Error> {
-    let fail = |message: String| Err(Error::Failed(message));
     if run.name != WORKFLOW_NAME || run.path != WORKFLOW_PATH {
         return fail(format!(
             "Unexpected workflow {:?} ({:?})",

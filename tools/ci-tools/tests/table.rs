@@ -7,21 +7,10 @@ use common::*;
 use serde_json::{Value, json};
 use std::{fs, path::Path};
 
-const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const ALPHA: &str = "class Alpha < Formula\n  url \"https://e.com/alpha-1.0.tar.gz\"\n  bottle do\n    sha256 cellar: :any, arm64_tahoe: \"0000000000000000000000000000000000000000000000000000000000000000\"\n    sha256 x86_64_linux: \"1111111111111111111111111111111111111111111111111111111111111111\"\n    sha256 arm64_tahoe: \"2222222222222222222222222222222222222222222222222222222222222222\"\n  end\n    sha256 late: \"3333333333333333333333333333333333333333333333333333333333333333\"\nend\n";
 const BETA: &str = "class Beta < Formula\n  url \"https://e.com/beta-2.0.tar.gz\"\nend\n";
 const CITATION: &str = "Last verified against [`Test Homebrew formulae` run #3 (`7`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/7) on `2026-12-05T15:43:13Z` (`main` at `0123456`, event `push`, result `success`).";
 const TAGS: &str = "`arm64_tahoe`, `x86_64_linux`";
-
-fn run_value() -> Value {
-    json!({
-        "id": 7, "run_attempt": 1, "run_number": 3, "name": "Test Homebrew formulae",
-        "path": ".github/workflows/ci.yml", "head_branch": "main", "head_sha": SHA,
-        "head_repository": {"full_name": "ryanduguid/homebrew-tap"}, "event": "push",
-        "status": "completed", "conclusion": "success", "created_at": "2026-12-05T15:43:13Z",
-        "html_url": "https://github.com/ryanduguid/homebrew-tap/actions/runs/7"
-    })
-}
 
 fn split(os: &str, formula: &str, id: u64, poured: bool) -> Value {
     let (p, s) = if poured {
@@ -312,7 +301,6 @@ fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
     let structure = [
         "ci-table",
         "--check-readme",
-        "--strict-inventory",
         "--readme",
         s(&path),
         "--formula-dir",
@@ -387,18 +375,19 @@ fn check_readme_mode() {
         args.extend(extra);
         run(&args).0
     };
-    assert_eq!(check(&["--check-readme", "--strict-inventory"]), Ok(()));
+    assert_eq!(check(&["--check-readme"]), Ok(()));
     fs::write(root.join("Formula/gamma.rb"), BETA).expect("write");
     assert_eq!(
-        failure(check(&["--check-readme", "--strict-inventory"])),
+        failure(check(&["--check-readme"])),
         format!("{}: 1 problem in the CI table", s(&path))
     );
     let older_alpha = alpha.replace("1.0", "0.9");
     fs::write(&path, readme(&block(&[&older_alpha, &beta]))).expect("write");
     assert_eq!(
-        failure(check(&["--check-readme", "--strict-inventory"])),
+        failure(check(&["--check-readme"])),
         format!("{}: 2 problems in the CI table", s(&path))
     );
+    fs::remove_file(root.join("Formula/gamma.rb")).expect("remove");
     fs::write(&path, readme(&block(&[&alpha, &beta]))).expect("write");
     assert_eq!(
         check(&[
@@ -494,8 +483,8 @@ fn formulas() -> Vec<formula::Formula> {
     ]
 }
 
-fn check(text: &str, strict: bool) -> Vec<String> {
-    table::check_readme(text, &formulas(), strict, "ryanduguid/homebrew-tap", "main")
+fn check(text: &str) -> Vec<String> {
+    table::check_readme(text, &formulas(), "ryanduguid/homebrew-tap", "main")
 }
 
 /// (text to replace once, replacement, expected errors) for `check`.
@@ -603,20 +592,23 @@ const STRUCTURE_CASES: [(&str, &str, &[&str]); 15] = [
 #[test]
 fn readme_structure_checks() {
     let good = readme(&block(&ROWS));
-    assert_eq!(check(&good, true), Vec::<String>::new());
+    assert_eq!(check(&good), Vec::<String>::new());
     for (old, new, expected) in STRUCTURE_CASES {
         assert!(good.contains(old), "{old}");
-        assert_eq!(check(&good.replacen(old, new, 1), true), expected, "{old}");
+        assert_eq!(check(&good.replacen(old, new, 1)), expected, "{old}");
     }
     let reversed = "<!-- tested-in-ci:end --><!-- tested-in-ci:start -->";
     assert_eq!(
-        check(reversed, true),
+        check(reversed),
         ["<!-- tested-in-ci:end --> appears before <!-- tested-in-ci:start -->"]
     );
     let short = readme(&format!("{CITATION}\n\n"));
-    assert_eq!(check(&short, true), ["CI table block is incomplete"]);
+    assert_eq!(check(&short), ["CI table block is incomplete"]);
     let missing_row = readme(&block(&ROWS[..1]));
-    assert_eq!(check(&missing_row, false), Vec::<String>::new());
+    assert_eq!(
+        check(&missing_row),
+        ["Table formula list does not match Formula directory"]
+    );
 }
 
 #[test]

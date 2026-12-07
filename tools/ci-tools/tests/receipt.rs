@@ -47,8 +47,6 @@ fn verify_receipt_valid_and_cli_outputs() {
         s(&ffile2),
         "--github-output",
         s(&out2),
-        "--tap",
-        "ryanduguid/tap",
     ]);
     assert_eq!(result, Ok(()));
     assert_eq!(text(&out2), "poured=false\n");
