@@ -2,6 +2,13 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Each formula version is tagged `<formula>-<version>` on the commit that sets it.
 
+## 2026-12-08
+
+- Updated `aus-accounting-mcp` to 0.14.2.
+- Updated `monthly-close-control-plane` to 1.3.0.
+- Updated `release-policy` to 0.10.0.
+- Updated `review-ready-gate` to 1.2.1.
+
 ## 2026-12-06
 
 - Updated `release-policy` to 0.9.0.
