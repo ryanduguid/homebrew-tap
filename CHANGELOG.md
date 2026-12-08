@@ -8,6 +8,7 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 - Updated `monthly-close-control-plane` to 1.3.0.
 - Updated `release-policy` to 0.10.0.
 - Updated `review-ready-gate` to 1.2.1.
+- Updated `tax-radar-au` to 0.12.0 and cleared the previous bottle digests until new bottles are published.
 
 ## 2026-12-06
 
