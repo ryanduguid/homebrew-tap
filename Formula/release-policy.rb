@@ -1,8 +1,8 @@
 class ReleasePolicy < Formula
   desc "Release and review policy validation and workflow init CLI"
   homepage "https://github.com/ryanduguid/release-policy"
-  url "https://github.com/ryanduguid/release-policy/releases/download/v0.10.0/release-policy-0.10.0.tar.gz"
-  sha256 "a57685baf787d5e168a80d734ed8f6be86359c86d9c5928d1f3f64f3b8ac607f"
+  url "https://github.com/ryanduguid/release-policy/releases/download/v0.11.0/release-policy-0.11.0.tar.gz"
+  sha256 "74d13c97fa8554133d0a0060db28c4d1e4e18721abba8c55771c5b8d69d0eb87"
   license "Apache-2.0"
 
   depends_on "rust" => :build
