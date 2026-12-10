@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       url:
-        description: "New upstream source archive URL"
+        description: "New upstream source archive URL (commit-pinned for ozzit)"
         required: true
         type: string
       sha256:
@@ -34,15 +34,18 @@ jobs:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     timeout-minutes: 15
     steps:
-      - name: Require TAP_PR_TOKEN
+      - name: Require trusted main ref and TAP_PR_TOKEN
         env:
           TAP_PR_TOKEN: ${{ secrets.TAP_PR_TOKEN }}
         run: |
           set -euo pipefail
+          if [ "${GITHUB_REF:-}" != "refs/heads/main" ]; then
+            echo "Manual bump must be dispatched from refs/heads/main (got '${GITHUB_REF:-}')." >&2
+            exit 1
+          fi
           if [ -z "$TAP_PR_TOKEN" ]; then
             echo "TAP_PR_TOKEN secret is required for branch pushes and PR creation." >&2
             exit 1
@@ -50,8 +53,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.TAP_PR_TOKEN }}
-          persist-credentials: true
+          ref: main
+          persist-credentials: false
 
       - name: Build CI tools
         working-directory: tools/ci-tools
@@ -61,13 +64,62 @@ jobs:
 
       - name: Update formula and open draft PR
         env:
-          GH_TOKEN: ${{ secrets.TAP_PR_TOKEN }}
+          TAP_PR_TOKEN: ${{ secrets.TAP_PR_TOKEN }}
+          UPSTREAM_TOKEN: ${{ github.token }}
           INPUT_FORMULA: ${{ inputs.formula }}
           INPUT_VERSION: ${{ inputs.version }}
           INPUT_URL: ${{ inputs.url }}
           INPUT_SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
+          workdir="$(mktemp -d)"
+          trap 'rm -rf "$workdir"' EXIT
+
+          askpass="${workdir}/git-askpass.sh"
+          cat > "$askpass" <<'EOF'
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf 'x-access-token\n' ;;
+            *) printf '%s\n' "$TAP_PR_TOKEN" ;;
+          esac
+          EOF
+          chmod 0700 "$askpass"
+
+          download_allowlisted_archive() {
+            local current_url="$1"
+            local dest="$2"
+            local hops=0
+            local hdr_file="${workdir}/headers.txt"
+            while [ "$hops" -le 5 ]; do
+              if ! [[ "$current_url" =~ ^https://(github\.com|codeload\.github\.com)/ ]]; then
+                echo "Refusing unallowlisted download URL: ${current_url}" >&2
+                return 1
+              fi
+              rm -f "$hdr_file" "$dest"
+              local code
+              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")"
+              case "$code" in
+                200) return 0 ;;
+                301|302|303|307|308)
+                  local loc
+                  loc="$(awk 'tolower($1)=="location:" { sub(/\r$/, "", $2); print $2; exit }' "$hdr_file")"
+                  if [ -z "$loc" ] || ! [[ "$loc" =~ ^https://(github\.com|codeload\.github\.com)/ ]]; then
+                    echo "Refusing redirect (${code}) to unallowlisted target '${loc}'" >&2
+                    return 1
+                  fi
+                  current_url="$loc"
+                  hops=$((hops + 1))
+                  ;;
+                *)
+                  echo "Unexpected HTTP ${code} downloading ${current_url}" >&2
+                  return 1
+                  ;;
+              esac
+            done
+            echo "Exceeded maximum redirect hops (5) downloading ${1}" >&2
+            return 1
+          }
+
           trim() {
             local text="${1#"${1%%[![:space:]]*}"}"
             printf '%s' "${text%"${text##*[![:space:]]}"}"
@@ -76,9 +128,10 @@ jobs:
           version="$(trim "$INPUT_VERSION")"
           url="$(trim "$INPUT_URL")"
           sha256="$(trim "$INPUT_SHA256")"
+          sha256="${sha256,,}"
 
           prefix="ryan/bump-${formula}-"
-          open_pr="$(gh pr list --state open --base main --limit 100 --json number,headRefName \
+          open_pr="$(GH_TOKEN="$TAP_PR_TOKEN" gh pr list --state open --base main --limit 100 --json number,headRefName \
             | jq -r --arg prefix "$prefix" '.[] | select(.headRefName | startswith($prefix)) | "#\(.number) (\(.headRefName))"' \
             | head -n 1)"
           if [ -n "$open_pr" ]; then
@@ -90,6 +143,45 @@ jobs:
           if [ -n "$stale_branch" ]; then
             echo "Skipping ${formula}: remote bump branch already exists (${stale_branch}); refusing to overwrite."
             exit 0
+          fi
+
+          checksum_note="operator-supplied and SHA-256 format-checked (URL validated against formula manifest)"
+          if [ "$formula" = "ozzit" ]; then
+            tag="v${version}"
+            rel_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/releases/tags/${tag}")"
+            if [ "$(jq -r '.immutable // false' <<< "$rel_json")" != "true" ]; then
+              echo "ozzit: release '${tag}' must be immutable." >&2
+              exit 1
+            fi
+            ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/git/ref/tags/${tag}")"
+            tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
+            tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
+            if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ozzit: release tag '${tag}' is not an annotated tag." >&2
+              exit 1
+            fi
+            tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/git/tags/${tag_sha}")"
+            verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
+            obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
+            commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
+            if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "ozzit: annotated tag '${tag}' failed GitHub signature or commit verification." >&2
+              exit 1
+            fi
+            expected_url="https://github.com/ryanduguid/Ozzit/archive/${commit_sha}.tar.gz"
+            if [ "$url" != "$expected_url" ]; then
+              echo "ozzit: url '${url}' does not match verified commit archive '${expected_url}'." >&2
+              exit 1
+            fi
+            archive_file="${workdir}/ozzit-manual.tar.gz"
+            download_allowlisted_archive "$url" "$archive_file"
+            actual_sha256="$(sha256sum "$archive_file" | awk '{print $1}')"
+            rm -f "$archive_file"
+            if [ "$actual_sha256" != "$sha256" ]; then
+              echo "ozzit: supplied sha256 '${sha256}' does not match verified archive sha256 '${actual_sha256}'." >&2
+              exit 1
+            fi
+            checksum_note="verified against downloaded commit-pinned archive (immutable release, GitHub-verified annotated tag ${tag_sha})"
           fi
 
           meta="$(tools/ci-tools/target/release/ci-tools bump-formula \
@@ -106,7 +198,7 @@ jobs:
           git checkout -b "$branch"
           git add "Formula/${formula}.rb"
           git commit -m "Bump ${formula} to ${version}"
-          git push origin "refs/heads/${branch}"
+          GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" git push origin "refs/heads/${branch}"
 
           body="$(cat <<EOF
           Updates \`Formula/${formula}.rb\` to ${version} and clears stale bottle digests.
@@ -116,7 +208,7 @@ jobs:
           - Upstream repository: \`${repo}\`
           - Published release version: \`${version}\`
           - Source URL: \`${url}\`
-          - Checksum method: manual dispatch input (validated against manifest)
+          - Checksum method: ${checksum_note}
           EOF
           )"
 
@@ -135,7 +227,7 @@ jobs:
             body="${body}"$'\n\n'"Replace the unsigned automation commit with a signed commit before merging. Run \`Build and publish Homebrew bottles\` if prebuilt bottles are desired."
           fi
 
-          gh pr create \
+          GH_TOKEN="$TAP_PR_TOKEN" gh pr create \
             --base main \
             --head "$branch" \
             --draft \
@@ -146,8 +238,7 @@ jobs:
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     timeout-minutes: 20
     steps:
       - name: Require TAP_PR_TOKEN
@@ -162,8 +253,8 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ secrets.TAP_PR_TOKEN }}
-          persist-credentials: true
+          ref: main
+          persist-credentials: false
           fetch-depth: 1
 
       - name: Build CI tools
@@ -185,10 +276,77 @@ jobs:
           workdir="$(mktemp -d)"
           trap 'rm -rf "$workdir"' EXIT
 
+          askpass="${workdir}/git-askpass.sh"
+          cat > "$askpass" <<'EOF'
+          #!/usr/bin/env bash
+          case "$1" in
+            *Username*) printf 'x-access-token\n' ;;
+            *) printf '%s\n' "$TAP_PR_TOKEN" ;;
+          esac
+          EOF
+          chmod 0700 "$askpass"
+
           reset_tree() {
             git checkout --force main
             git reset --hard origin/main
             git clean -fd Formula/
+          }
+
+          download_allowlisted_archive() {
+            local current_url="$1"
+            local dest="$2"
+            local hops=0
+            local hdr_file="${workdir}/headers.txt"
+            while [ "$hops" -le 5 ]; do
+              if ! [[ "$current_url" =~ ^https://(github\.com|codeload\.github\.com)/ ]]; then
+                echo "Refusing unallowlisted download URL: ${current_url}" >&2
+                return 1
+              fi
+              rm -f "$hdr_file" "$dest"
+              local code
+              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")"
+              case "$code" in
+                200) return 0 ;;
+                301|302|303|307|308)
+                  local loc
+                  loc="$(awk 'tolower($1)=="location:" { sub(/\r$/, "", $2); print $2; exit }' "$hdr_file")"
+                  if [ -z "$loc" ] || ! [[ "$loc" =~ ^https://(github\.com|codeload\.github\.com)/ ]]; then
+                    echo "Refusing redirect (${code}) to unallowlisted target '${loc}'" >&2
+                    return 1
+                  fi
+                  current_url="$loc"
+                  hops=$((hops + 1))
+                  ;;
+                *)
+                  echo "Unexpected HTTP ${code} downloading ${current_url}" >&2
+                  return 1
+                  ;;
+              esac
+            done
+            echo "Exceeded maximum redirect hops (5) downloading ${1}" >&2
+            return 1
+          }
+
+          verify_signed_annotated_tag() {
+            local repo="$1"
+            local tag="$2"
+            local ref_json tag_type tag_sha tag_obj verified obj_type commit_sha
+            ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/ref/tags/${tag}")"
+            tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
+            tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
+            if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "${repo}: release tag '${tag}' is not an annotated tag" >&2
+              return 1
+            fi
+            tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/tags/${tag_sha}")"
+            verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
+            obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
+            commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
+            if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "${repo}: annotated tag '${tag}' failed GitHub signature or commit verification" >&2
+              return 1
+            fi
+            printf '%s\t%s\n' "$tag_sha" "$commit_sha"
           }
 
           manifest_file="${workdir}/manifest.tsv"
@@ -213,7 +371,7 @@ jobs:
               --releases-json "$releases_file" \
               --github-output "$decision_file"
 
-            local status="" version="" tag="" asset_name="" url="" sha256="" generated_archive="" coupled="" digest_source=""
+            local status="" version="" tag="" asset_name="" url="" sha256="" generated_archive="" coupled="" digest_source="" recorded_url="" recorded_sha256=""
             while IFS='=' read -r key val; do
               case "$key" in
                 status) status="$val" ;;
@@ -225,6 +383,8 @@ jobs:
                 generated_archive) generated_archive="$val" ;;
                 coupled) coupled="$val" ;;
                 digest_source) digest_source="$val" ;;
+                recorded_url) recorded_url="$val" ;;
+                recorded_sha256) recorded_sha256="$val" ;;
               esac
             done < "$decision_file"
 
@@ -232,6 +392,32 @@ jobs:
               echo "${formula}: up to date."
               return 0
             fi
+
+            if [ "$status" = "verify_same_version" ]; then
+              local verified_pair tag_sha commit_sha expected_commit_url check_url actual_sha256
+              verified_pair="$(verify_signed_annotated_tag "$repo" "$tag")"
+              IFS=$'\t' read -r tag_sha commit_sha <<< "$verified_pair"
+              expected_commit_url="https://github.com/${repo}/archive/${commit_sha}.tar.gz"
+              if [[ "$recorded_url" =~ ^https://github\.com/[^/]+/[^/]+/archive/[0-9a-f]{40}\.tar\.gz$ ]]; then
+                if [ "$recorded_url" != "$expected_commit_url" ]; then
+                  echo "${formula}: integrity error: recorded commit url '${recorded_url}' does not match verified tag commit '${expected_commit_url}'" >&2
+                  return 1
+                fi
+                check_url="$expected_commit_url"
+              else
+                check_url="$recorded_url"
+              fi
+              download_allowlisted_archive "$check_url" "$archive_file"
+              actual_sha256="$(sha256sum "$archive_file" | awk '{print $1}')"
+              rm -f "$archive_file"
+              if [ "$actual_sha256" != "$recorded_sha256" ]; then
+                echo "${formula}: integrity error: verified archive sha256 '${actual_sha256}' differs from recorded '${recorded_sha256}' for ${tag}" >&2
+                return 1
+              fi
+              echo "${formula}: up to date (verified immutable release, signed tag ${tag_sha} and archive sha256)."
+              return 0
+            fi
+
             if [ "$status" != "update" ]; then
               echo "${formula}: unexpected release decision '${status}'" >&2
               return 1
@@ -240,41 +426,11 @@ jobs:
             local tag_signature="n/a"
             local commit_pinned="no"
             if [ "$generated_archive" = "true" ]; then
-              local ref_json tag_type tag_sha tag_obj verified obj_type commit_sha effective_url
-              ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/ref/tags/${tag}")"
-              tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
-              tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
-              if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
-                echo "${formula}: release tag '${tag}' is not an annotated tag" >&2
-                return 1
-              fi
-
-              tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/tags/${tag_sha}")"
-              verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
-              obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
-              commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
-              if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
-                echo "${formula}: annotated tag '${tag}' failed GitHub signature or commit verification" >&2
-                return 1
-              fi
-
+              local verified_pair tag_sha commit_sha
+              verified_pair="$(verify_signed_annotated_tag "$repo" "$tag")"
+              IFS=$'\t' read -r tag_sha commit_sha <<< "$verified_pair"
               url="https://github.com/${repo}/archive/${commit_sha}.tar.gz"
-              effective_url="$(curl \
-                --proto '=https' \
-                --proto-redir '=https' \
-                --max-redirs 5 \
-                --connect-timeout 15 \
-                --max-time 120 \
-                -fsSL \
-                -o "$archive_file" \
-                -w '%{url_effective}' \
-                "$url")"
-              if ! [[ "$effective_url" =~ ^https://(github\.com|codeload\.github\.com)/ ]]; then
-                rm -f "$archive_file"
-                echo "${formula}: unexpected redirect host '${effective_url}'" >&2
-                return 1
-              fi
-
+              download_allowlisted_archive "$url" "$archive_file"
               sha256="$(sha256sum "$archive_file" | awk '{print $1}')"
               rm -f "$archive_file"
               asset_name="${commit_sha}.tar.gz"
@@ -294,7 +450,7 @@ jobs:
             git checkout -b "$branch"
             git add "Formula/${formula}.rb"
             git commit -m "Bump ${formula} to ${version}"
-            git push origin "refs/heads/${branch}"
+            GIT_TERMINAL_PROMPT=0 GIT_ASKPASS="$askpass" git push origin "refs/heads/${branch}"
 
             local body
             body="$(cat <<EOF

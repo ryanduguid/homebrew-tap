@@ -76,16 +76,17 @@ fn manifest_url_validation_covers_assets_and_ozzit_archives() {
     let atc = bump::lookup("australian-tax-calculators").expect("atc");
     let good_atc = "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.1.0/australian-tax-calculators-2.1.0.tar.gz";
     let bad_atc = "https://github.com/ryanduguid/other-repo/releases/download/v2.1.0/australian-tax-calculators-2.1.0.tar.gz";
-    assert_eq!(atc.validate_url("2.1.0", good_atc), Ok(false));
-    assert!(atc.validate_url("2.1.0", bad_atc).is_err());
+    assert_eq!(atc.validate_bump_url("2.1.0", good_atc), Ok(()));
+    assert!(atc.validate_bump_url("2.1.0", bad_atc).is_err());
 
     let ozzit = bump::lookup("ozzit").expect("ozzit");
     let commit_url = format!("https://github.com/ryanduguid/Ozzit/archive/{COMMIT_SHA}.tar.gz");
     let tag_url = "https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.13.0.tar.gz";
     let wrong_tag = "https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.12.0.tar.gz";
-    assert_eq!(ozzit.validate_url("3.13.0", &commit_url), Ok(true));
-    assert_eq!(ozzit.validate_url("3.13.0", tag_url), Ok(false));
-    assert!(ozzit.validate_url("3.13.0", wrong_tag).is_err());
+    assert_eq!(ozzit.validate_bump_url("3.13.0", &commit_url), Ok(()));
+    assert!(ozzit.validate_bump_url("3.13.0", tag_url).is_err());
+    assert_eq!(ozzit.validate_existing_url("3.13.0", tag_url), Ok(()));
+    assert!(ozzit.validate_existing_url("3.13.0", wrong_tag).is_err());
 }
 
 #[test]
@@ -121,6 +122,11 @@ fn semver_and_sha256_validation() {
     );
     assert!(bump::validate_sha256("short").is_err());
     assert!(bump::validate_sha256(&"g".repeat(64)).is_err());
+    assert_eq!(
+        bump::verify_digest_match("ozzit", "v3.12.0", SHA_A, SHA_A),
+        Ok(())
+    );
+    assert!(bump::verify_digest_match("ozzit", "v3.12.0", SHA_A, SHA_B).is_err());
 }
 
 #[test]
@@ -135,8 +141,7 @@ fn rewrite_formula_updates_url_sha_version_and_strips_bottle_block() {
     assert!(rewritten.contains(&format!(
         "  url \"{commit_url}\"\n  version \"3.13.0\"\n  sha256 \"{SHA_B}\"\n"
     )));
-    assert!(!rewritten.contains("bottle do"));
-    assert!(!rewritten.contains("\n\n\n"));
+    assert!(!rewritten.contains("bottle do") && !rewritten.contains("\n\n\n"));
     assert!(rewritten.contains(&format!("  resource \"keep-me\" do\n    url \"https://files.pythonhosted.org/keep.tar.gz\"\n    sha256 \"{SHA_A}\"\n  end\n")));
 
     let updated =
@@ -253,16 +258,25 @@ fn select_release_enforces_same_version_integrity_and_no_downgrade() {
 }
 
 #[test]
-fn select_release_handles_ozzit_immutable_requirement() {
+fn select_release_handles_ozzit_same_version_and_immutable_checks() {
     let ozzit_text = format!(
         "class Ozzit < Formula\n  url \"https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.12.0.tar.gz\"\n  sha256 \"{SHA_A}\"\nend\n"
     );
-    let same =
+    let same_mutable =
+        r#"[{"tag_name": "v3.12.0", "draft": false, "prerelease": false, "immutable": false}]"#;
+    assert!(bump::select_release("ozzit", &ozzit_text, "ozzit.rb", same_mutable).is_err());
+
+    let same_immut =
         r#"[{"tag_name": "v3.12.0", "draft": false, "prerelease": false, "immutable": true}]"#;
+    let verify =
+        bump::select_release("ozzit", &ozzit_text, "ozzit.rb", same_immut).expect("verify");
     assert!(matches!(
-        bump::select_release("ozzit", &ozzit_text, "ozzit.rb", same),
-        Ok(ReleaseDecision::UpToDate { .. })
+        verify,
+        ReleaseDecision::VerifySameVersionArchive { .. }
     ));
+    let verify_out = bump::decision_outputs(&verify);
+    assert!(verify_out.contains("status=verify_same_version\n") && verify_out.contains(SHA_A));
+
     let mutable =
         r#"[{"tag_name": "v3.13.0", "draft": false, "prerelease": false, "immutable": false}]"#;
     let err = bump::select_release("ozzit", &ozzit_text, "ozzit.rb", mutable).expect_err("mutable");
@@ -306,14 +320,14 @@ fn select_release_rejects_malformed_json_and_bad_assets() {
 }
 
 #[test]
-fn select_release_and_bump_formula_cli_round_trip() {
+fn select_release_cli_writes_output() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let formula_path = tmp.path().join("ozzit.rb");
     let releases_path = tmp.path().join("releases.json");
     let out_path = tmp.path().join("out");
     fs::write(
         &formula_path,
-        format!("class Ozzit < Formula\n  url \"https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.12.0.tar.gz\"\n  sha256 \"{SHA_A}\"\n\n  bottle do\n    sha256 cellar: :any, arm64_linux: \"{SHA_A}\"\n  end\nend\n"),
+        format!("class Ozzit < Formula\n  url \"https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.12.0.tar.gz\"\n  sha256 \"{SHA_A}\"\nend\n"),
     )
     .expect("write");
     fs::write(
@@ -321,8 +335,7 @@ fn select_release_and_bump_formula_cli_round_trip() {
         r#"[{"tag_name": "v3.13.0", "draft": false, "prerelease": false, "immutable": true}]"#,
     )
     .expect("write");
-
-    let sel = [
+    let args = [
         "select-release",
         "--formula",
         "ozzit",
@@ -333,11 +346,21 @@ fn select_release_and_bump_formula_cli_round_trip() {
         "--github-output",
         s(&out_path),
     ];
-    assert_eq!(run(&sel).0, Ok(()));
+    assert_eq!(run(&args).0, Ok(()));
     assert!(text(&out_path).contains("version=3.13.0\n"));
+}
 
+#[test]
+fn bump_formula_cli_updates_ozzit_and_strips_bottle() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let formula_path = tmp.path().join("ozzit.rb");
+    fs::write(
+        &formula_path,
+        format!("class Ozzit < Formula\n  url \"https://github.com/ryanduguid/Ozzit/archive/refs/tags/v3.12.0.tar.gz\"\n  sha256 \"{SHA_A}\"\n\n  bottle do\n    sha256 cellar: :any, arm64_linux: \"{SHA_A}\"\n  end\nend\n"),
+    )
+    .expect("write");
     let commit_url = format!("https://github.com/ryanduguid/Ozzit/archive/{COMMIT_SHA}.tar.gz");
-    let bump_args = [
+    let args = [
         "bump-formula",
         "--formula",
         "ozzit",
@@ -351,7 +374,7 @@ fn select_release_and_bump_formula_cli_round_trip() {
         SHA_B,
     ];
     assert_eq!(
-        run(&bump_args),
+        run(&args),
         (Ok(()), "ozzit\tryanduguid/Ozzit\tfalse\n".into())
     );
     let updated = text(&formula_path);
