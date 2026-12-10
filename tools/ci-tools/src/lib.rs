@@ -67,6 +67,8 @@
 //! `total_count` 0) fails the check, where the Python fell back to the
 //! structure check.
 
+pub mod bottles;
+pub mod bump;
 pub mod eval;
 pub mod formula;
 #[cfg(feature = "live")]
@@ -145,6 +147,25 @@ const MATRIX_OPTS: Opts = &[
     ("--changed-paths-file", Arg::Optional),
     ("--ci-changed", Arg::Choice(&["true", "false"])),
     ("--github-output", Arg::Required),
+];
+const BOTTLE_MATRIX_OPTS: Opts = &[
+    ("--formula-dir", Arg::Required),
+    ("--formula", Arg::Required),
+    ("--github-output", Arg::Required),
+];
+const BUMP_MANIFEST_OPTS: Opts = &[("--check-dir", Arg::Optional)];
+const SELECT_RELEASE_OPTS: Opts = &[
+    ("--formula", Arg::Required),
+    ("--formula-file", Arg::Required),
+    ("--releases-json", Arg::Required),
+    ("--github-output", Arg::Required),
+];
+const BUMP_FORMULA_OPTS: Opts = &[
+    ("--formula", Arg::Required),
+    ("--formula-file", Arg::Required),
+    ("--version", Arg::Required),
+    ("--url", Arg::Required),
+    ("--sha256", Arg::Required),
 ];
 const TABLE_OPTS: Opts = &[
     ("--formula-dir", Arg::Optional),
@@ -238,6 +259,57 @@ fn select_matrix(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
         values["--ci-changed"] == "true",
     )?;
     append_output(&values["--github-output"], &matrix::outputs(&selected))
+}
+
+fn bottle_matrix(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
+    let (formula_arg, selected) = bottles::resolve(
+        Path::new(&py::path_str(&values["--formula-dir"])),
+        &values["--formula"],
+    )?;
+    append_output(
+        &values["--github-output"],
+        &bottles::outputs(&formula_arg, &selected),
+    )
+}
+
+fn bump_manifest(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    let entries = match values.get("--check-dir") {
+        Some(dir) => bump::validate_manifest_dir(Path::new(&py::path_str(dir)))?,
+        None => bump::MANIFEST.to_vec(),
+    };
+    print(out, &bump::format_manifest_tsv(&entries))
+}
+
+fn select_release(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
+    let formula_path = py::path_str(&values["--formula-file"]);
+    let formula_text = py::read_text(Path::new(&formula_path))?;
+    let releases_path = py::path_str(&values["--releases-json"]);
+    let releases_json = py::read_text(Path::new(&releases_path))?;
+    let decision = bump::select_release(
+        &values["--formula"],
+        &formula_text,
+        &formula_path,
+        &releases_json,
+    )?;
+    append_output(
+        &values["--github-output"],
+        &bump::decision_outputs(&decision),
+    )
+}
+
+fn bump_formula(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
+    let formula_path = py::path_str(&values["--formula-file"]);
+    let entry = bump::bump_formula_file(
+        &values["--formula"],
+        Path::new(&formula_path),
+        &values["--version"],
+        &values["--url"],
+        &values["--sha256"],
+    )?;
+    print(
+        out,
+        &format!("{}\t{}\t{}", entry.formula, entry.repo, entry.coupled),
+    )
 }
 
 /// Write `text` to `out`, as stdout.
@@ -411,6 +483,10 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
     let (opts, handler): (Opts, Handler) = match command.as_str() {
         "verify-receipt" => (RECEIPT_OPTS, verify_receipt),
         "select-matrix" => (MATRIX_OPTS, select_matrix),
+        "bottle-matrix" => (BOTTLE_MATRIX_OPTS, bottle_matrix),
+        "bump-manifest" => (BUMP_MANIFEST_OPTS, bump_manifest),
+        "select-release" => (SELECT_RELEASE_OPTS, select_release),
+        "bump-formula" => (BUMP_FORMULA_OPTS, bump_formula),
         "ci-table" => (TABLE_OPTS, ci_table),
         "cited-run-id" => (CITED_OPTS, cited_run_id),
         #[cfg(feature = "live")]
@@ -427,6 +503,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
 fn help_text(out: &mut dyn Write) -> Result<(), Error> {
     print(
         out,
-        "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id,latest-run-id} [--option [value] ...]",
+        "usage: ci-tools {verify-receipt,select-matrix,bottle-matrix,bump-manifest,select-release,bump-formula,ci-table,cited-run-id,latest-run-id} [--option [value] ...]",
     )
 }

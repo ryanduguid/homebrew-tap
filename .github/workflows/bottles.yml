@@ -18,7 +18,7 @@ permissions: {}
 jobs:
   resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -31,42 +31,24 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Build CI tools
+        working-directory: tools/ci-tools
+        run: |
+          rustup toolchain install 1.100 --profile minimal
+          cargo build --locked --release --no-default-features
+
       - name: Validate input and compute build matrix
         id: set-matrix
         env:
           INPUT_FORMULA: ${{ inputs.formula }}
         run: |
           set -euo pipefail
-          export LC_ALL=C
-          shopt -s nullglob
-          inp="${INPUT_FORMULA#"${INPUT_FORMULA%%[![:space:]]*}"}"
-          inp="${inp%"${inp##*[![:space:]]}"}"
-          available=()
-          for rb in Formula/*.rb; do
-            available+=("$(basename "$rb" .rb)")
-          done
-          formulae=()
-          if [ "$inp" = "all" ]; then
-            for name in "${available[@]}"; do
-              grep -qE '^[[:space:]]*bottle do\b' "Formula/${name}.rb" || formulae+=("$name")
-            done
-          elif [[ "$inp" =~ ^[a-z0-9-]+$ ]] && [ -f "Formula/${inp}.rb" ]; then
-            formulae=("$inp")
-          else
-            echo "unknown formula '${inp}'; expected 'all' or one of: ${available[*]}" >&2
-            exit 1
-          fi
-          matrix="$(jq -cn '{include: [$ARGS.positional[] as $f | ("macos-latest", "ubuntu-latest", "ubuntu-24.04-arm") | {formula: $f, os: .}]}' --args "${formulae[@]}")"
-          has_work=false
-          if [ "${#formulae[@]}" -gt 0 ]; then
-            has_work=true
-          fi
-          {
-            echo "matrix=${matrix}"
-            echo "has_work=${has_work}"
-            echo "formula_arg=${inp}"
-            echo "formulae=${formulae[*]}"
-          } >> "$GITHUB_OUTPUT"
+          # Explicit non-bottleable exclusion (aus-accounting-mcp) and
+          # Language::Python::Virtualenv safeguard are enforced by ci-tools bottle-matrix.
+          tools/ci-tools/target/release/ci-tools bottle-matrix \
+            --formula-dir Formula \
+            --formula "$INPUT_FORMULA" \
+            --github-output "$GITHUB_OUTPUT"
 
   build:
     needs: resolve
