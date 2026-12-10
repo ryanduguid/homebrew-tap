@@ -96,7 +96,7 @@ jobs:
               fi
               rm -f "$hdr_file" "$dest"
               local code
-              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")"
+              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")" || return 1
               case "$code" in
                 200) return 0 ;;
                 301|302|303|307|308)
@@ -298,7 +298,7 @@ jobs:
               fi
               rm -f "$hdr_file" "$dest"
               local code
-              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")"
+              code="$(curl --proto '=https' --connect-timeout 15 --max-time 120 -sS -D "$hdr_file" -o "$dest" -w '%{http_code}' "$current_url")" || return 1
               case "$code" in
                 200) return 0 ;;
                 301|302|303|307|308)
@@ -325,17 +325,17 @@ jobs:
             local repo="$1"
             local tag="$2"
             local ref_json tag_type tag_sha tag_obj verified obj_type commit_sha
-            ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/ref/tags/${tag}")"
-            tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
-            tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
+            ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/ref/tags/${tag}")" || return 1
+            tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")" || return 1
+            tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")" || return 1
             if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
               echo "${repo}: release tag '${tag}' is not an annotated tag" >&2
               return 1
             fi
-            tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/tags/${tag_sha}")"
-            verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
-            obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
-            commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
+            tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/tags/${tag_sha}")" || return 1
+            verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")" || return 1
+            obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")" || return 1
+            commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")" || return 1
             if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
               echo "${repo}: annotated tag '${tag}' failed GitHub signature or commit verification" >&2
               return 1
