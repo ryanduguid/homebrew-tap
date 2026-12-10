@@ -89,13 +89,22 @@ fn select_run(reply: &Value, repo: &str, branch: &str) -> Result<Option<Run>, Er
         Some(Value::Array(candidates)) => candidates,
         Some(_) => return fail("workflow_runs is not a list".into()),
     };
+    let mut fallback: Option<Run> = None;
     for candidate in candidates {
         let run = runs::parse_run(candidate);
         if let Ok(run) =
             run.and_then(|run| runs::check_provenance(&run, repo, branch).map(|()| run))
         {
-            return Ok(Some(run));
+            if run.conclusion.as_deref() == Some("success") {
+                return Ok(Some(run));
+            }
+            if fallback.is_none() {
+                fallback = Some(run);
+            }
         }
+    }
+    if let Some(run) = fallback {
+        return Ok(Some(run));
     }
     let total = reply.get("total_count").unwrap_or(&Value::Null);
     match candidates.len() {
