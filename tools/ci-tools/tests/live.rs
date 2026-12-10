@@ -313,6 +313,31 @@ fn the_newest_qualifying_run_wins() {
 }
 
 #[test]
+fn a_qualifying_success_run_wins_over_a_newer_failed_run() {
+    let failed_newest = run_payload(&json!({
+        "id": 11,
+        "conclusion": "failure",
+        "html_url": format!("https://github.com/{REPO}/actions/runs/11"),
+    }));
+    let failed_older = run_payload(&json!({
+        "id": 10,
+        "conclusion": "failure",
+        "html_url": format!("https://github.com/{REPO}/actions/runs/10"),
+    }));
+    let with_success = json!({
+        "total_count": 3,
+        "workflow_runs": [failed_newest, failed_older, main_run(9)],
+    });
+    assert_eq!(latest_for(&with_success), Ok("9".to_owned()));
+
+    let only_failed = json!({
+        "total_count": 2,
+        "workflow_runs": [failed_newest, failed_older],
+    });
+    assert_eq!(latest_for(&only_failed), Ok("11".to_owned()));
+}
+
+#[test]
 fn the_command_prints_the_id_and_a_newline() {
     let print = |reply: &Value| {
         let routes = Routes::default().add(&runs_url(), ok(reply));
