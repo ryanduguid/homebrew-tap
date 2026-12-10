@@ -31,6 +31,24 @@ Or in one command:
 brew install ryanduguid/tap/ozzit
 ```
 
+### Verify bottle provenance
+
+This tap distinguishes between **attested bottles** and **source-only formulae**:
+
+- **Attested bottles** (prebuilt binaries such as `ozzit`): Homebrew verifies the bottle's GitHub build provenance attestation through the GitHub CLI (`gh`), which requires GitHub CLI authentication. Set `HOMEBREW_VERIFY_ATTESTATIONS=1` to verify during installation, or run `brew verify` afterwards:
+
+```sh
+brew install gh
+gh auth login
+
+HOMEBREW_VERIFY_ATTESTATIONS=1 \
+  brew install ryanduguid/tap/ozzit
+
+brew verify ryanduguid/tap/ozzit
+```
+
+- **Source-only formulae**: Homebrew builds from the upstream source archive and checks its SHA-256 digest against the checksum recorded in the formula. A matching SHA-256 confirms the downloaded bytes match the formula's recorded digest; it is not a GitHub attestation check and does not independently establish the upstream archive's publisher identity.
+
 ## Available formulae
 
 | Formula | Executable | Description | Source |
@@ -84,9 +102,15 @@ Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `
 tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
-- Bump a formula on a new upstream release with the `Bump formula version` workflow (`workflow_dispatch`).
+- Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 8 Rust CLI formulae; `workflow_dispatch` supports manual bumps). Store `TAP_PR_TOKEN` in the `tap-pr-automation` GitHub Environment restricted to `main`, rather than as an unscoped repository secret.
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins, so bump the 2 together; CI retests a formula's dependents when it changes.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
+- Automated bump and bottle workflows open unsigned draft PRs; because `main` requires signed commits, follow this replacement lifecycle before merging:
+  1. Automation opens an unsigned draft PR.
+  2. A maintainer reviews the proposed source URL, version and checksum.
+  3. The maintainer updates any coupled formulae (such as `aus-accounting-mcp` when `australian-tax-calculators` changes).
+  4. The maintainer rewrites the unsigned commit with a verified signature and force-pushes the branch (adding a signed commit on top of an unsigned commit does not satisfy required signed commits).
+  5. CI passes and the PR is marked ready for review.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). To contribute, read the [contributing guide](https://github.com/ryanduguid/.github/blob/main/CONTRIBUTING.md); to report a vulnerability, follow the [security policy](https://github.com/ryanduguid/.github/blob/main/SECURITY.md).
 
