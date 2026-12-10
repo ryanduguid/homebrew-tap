@@ -102,7 +102,7 @@ Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `
 tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
-- Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 8 Rust CLI formulae; `workflow_dispatch` supports manual bumps).
+- Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 8 Rust CLI formulae; `workflow_dispatch` supports manual bumps). Store `TAP_PR_TOKEN` in the `tap-pr-automation` GitHub Environment restricted to `main`, rather than as an unscoped repository secret.
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins, so bump the 2 together; CI retests a formula's dependents when it changes.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
 - Automated bump and bottle workflows open unsigned draft PRs; because `main` requires signed commits, follow this replacement lifecycle before merging:
