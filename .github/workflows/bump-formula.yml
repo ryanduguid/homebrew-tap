@@ -62,20 +62,20 @@ jobs:
       - name: Update formula and open draft PR
         env:
           GH_TOKEN: ${{ secrets.TAP_PR_TOKEN }}
-          FORMULA: ${{ inputs.formula }}
-          VERSION: ${{ inputs.version }}
-          URL: ${{ inputs.url }}
-          SHA256: ${{ inputs.sha256 }}
+          INPUT_FORMULA: ${{ inputs.formula }}
+          INPUT_VERSION: ${{ inputs.version }}
+          INPUT_URL: ${{ inputs.url }}
+          INPUT_SHA256: ${{ inputs.sha256 }}
         run: |
           set -euo pipefail
           trim() {
             local text="${1#"${1%%[![:space:]]*}"}"
             printf '%s' "${text%"${text##*[![:space:]]}"}"
           }
-          formula="$(trim "$FORMULA")"
-          version="$(trim "$VERSION")"
-          url="$(trim "$URL")"
-          sha256="$(trim "$SHA256")"
+          formula="$(trim "$INPUT_FORMULA")"
+          version="$(trim "$INPUT_VERSION")"
+          url="$(trim "$INPUT_URL")"
+          sha256="$(trim "$INPUT_SHA256")"
 
           prefix="ryan/bump-${formula}-"
           open_pr="$(gh pr list --state open --base main --limit 100 --json number,headRefName \

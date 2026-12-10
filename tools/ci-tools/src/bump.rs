@@ -107,6 +107,15 @@ impl fmt::Display for SemVer {
     }
 }
 
+/// Inputs for updating one formula file in place.
+#[derive(Debug, Clone, Copy)]
+pub struct BumpInput<'a> {
+    pub formula: &'a str,
+    pub version: &'a str,
+    pub url: &'a str,
+    pub sha256: &'a str,
+}
+
 /// Outcome of comparing upstream releases against a formula's recorded state.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ReleaseDecision {
@@ -151,6 +160,13 @@ impl ManifestEntry {
         ))
     }
 
+    fn is_commit_archive_url(&self, url: &str) -> bool {
+        let prefix = format!("https://github.com/{}/archive/", self.repo);
+        url.strip_prefix(&prefix)
+            .and_then(|rest| rest.strip_suffix(".tar.gz"))
+            .is_some_and(|sha| is_hex(sha, 40))
+    }
+
     /// Validate `url` against this formula's upstream repository and URL shape.
     /// Returns `Ok(true)` when `url` is a commit-pinned archive URL.
     pub fn validate_url(&self, version: &str, url: &str) -> Result<bool, Error> {
@@ -163,15 +179,9 @@ impl ManifestEntry {
                 self.formula
             )));
         }
-
-        let commit_prefix = format!("https://github.com/{}/archive/", self.repo);
-        if let Some(rest) = url.strip_prefix(&commit_prefix)
-            && let Some(commit_sha) = rest.strip_suffix(".tar.gz")
-            && is_hex(commit_sha, 40)
-        {
+        if self.is_commit_archive_url(url) {
             return Ok(true);
         }
-
         let tag_url = format!(
             "https://github.com/{}/archive/refs/tags/{}.tar.gz",
             self.repo,
@@ -180,7 +190,6 @@ impl ManifestEntry {
         if url == tag_url {
             return Ok(false);
         }
-
         Err(Error::Failed(format!(
             "{}: url '{url}' does not match expected archive url for {}",
             self.formula, self.repo
@@ -204,23 +213,22 @@ fn is_hex(raw: &str, len: usize) -> bool {
             .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+fn parse_semver_part(part: Option<&str>, raw: &str) -> Result<u64, Error> {
+    let part = part.ok_or_else(|| Error::Failed(format!("invalid semver: '{raw}'")))?;
+    let bad_zero = part.len() > 1 && part.starts_with('0');
+    if part.is_empty() || bad_zero || !part.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(Error::Failed(format!("invalid semver: '{raw}'")));
+    }
+    part.parse::<u64>()
+        .map_err(|_| Error::Failed(format!("invalid semver: '{raw}'")))
+}
+
 /// Parse strict `MAJOR.MINOR.PATCH` without leading zeroes, prerelease or build suffixes.
 pub fn parse_semver(raw: &str) -> Result<SemVer, Error> {
     let mut parts = raw.split('.');
-    let parse_part = |part: Option<&str>| -> Result<u64, Error> {
-        let part = part.ok_or_else(|| Error::Failed(format!("invalid semver: '{raw}'")))?;
-        if part.is_empty()
-            || !part.bytes().all(|byte| byte.is_ascii_digit())
-            || (part.len() > 1 && part.starts_with('0'))
-        {
-            return Err(Error::Failed(format!("invalid semver: '{raw}'")));
-        }
-        part.parse::<u64>()
-            .map_err(|_| Error::Failed(format!("invalid semver: '{raw}'")))
-    };
-    let major = parse_part(parts.next())?;
-    let minor = parse_part(parts.next())?;
-    let patch = parse_part(parts.next())?;
+    let major = parse_semver_part(parts.next(), raw)?;
+    let minor = parse_semver_part(parts.next(), raw)?;
+    let patch = parse_semver_part(parts.next(), raw)?;
     if parts.next().is_some() {
         return Err(Error::Failed(format!("invalid semver: '{raw}'")));
     }
@@ -246,25 +254,20 @@ fn parse_top_level_quoted<'a>(line: &'a str, key: &str) -> Option<&'a str> {
         .strip_prefix(key)?
         .strip_prefix(" \"")?;
     let value = rest.strip_suffix('"')?;
-    if value.contains('"') {
-        return None;
-    }
-    Some(value)
+    (!value.contains('"')).then_some(value)
+}
+
+fn is_top_level_sha256(line: &str) -> Option<&str> {
+    parse_top_level_quoted(line, "sha256").filter(|sha| is_hex(sha, 64))
 }
 
 /// Extract the single top-level stable `url` and `sha256` from a formula's Ruby text.
 pub fn extract_top_level_source(text: &str, source: &str) -> Result<(String, String), Error> {
-    let mut urls = Vec::new();
-    let mut shas = Vec::new();
-    for line in text.lines() {
-        if let Some(url) = parse_top_level_quoted(line, "url") {
-            urls.push(url.to_owned());
-        } else if let Some(sha) = parse_top_level_quoted(line, "sha256")
-            && is_hex(sha, 64)
-        {
-            shas.push(sha.to_owned());
-        }
-    }
+    let urls: Vec<&str> = text
+        .lines()
+        .filter_map(|line| parse_top_level_quoted(line, "url"))
+        .collect();
+    let shas: Vec<&str> = text.lines().filter_map(is_top_level_sha256).collect();
     if urls.len() != 1 || shas.len() != 1 {
         return Err(Error::Failed(format!(
             "{source}: expected 1 top-level url and 1 top-level sha256, got {} and {}",
@@ -272,7 +275,71 @@ pub fn extract_top_level_source(text: &str, source: &str) -> Result<(String, Str
             shas.len()
         )));
     }
-    Ok((urls.remove(0), shas.remove(0)))
+    Ok((urls[0].to_owned(), shas[0].to_owned()))
+}
+
+struct RewriteTarget<'a> {
+    url: &'a str,
+    sha: &'a str,
+    explicit_version: Option<&'a str>,
+    has_version: bool,
+}
+
+fn count_top_level_fields(lines: &[&str]) -> Result<bool, Error> {
+    let url_count = lines
+        .iter()
+        .filter(|line| parse_top_level_quoted(line, "url").is_some())
+        .count();
+    let sha_count = lines
+        .iter()
+        .filter(|line| is_top_level_sha256(line).is_some())
+        .count();
+    let version_count = lines
+        .iter()
+        .filter(|line| parse_top_level_quoted(line, "version").is_some())
+        .count();
+    if url_count != 1 || sha_count != 1 {
+        return Err(Error::Failed(format!(
+            "expected 1 top-level url and 1 top-level sha256, got {url_count} and {sha_count}"
+        )));
+    }
+    if version_count > 1 {
+        return Err(Error::Failed(format!(
+            "expected at most 1 top-level version, got {version_count}"
+        )));
+    }
+    Ok(version_count == 1)
+}
+
+fn skip_bottle_block(lines: &[&str], start: usize, prev_blank: bool) -> Result<usize, Error> {
+    let end = lines[start + 1..]
+        .iter()
+        .position(|line| *line == "  end")
+        .ok_or_else(|| Error::Failed("unclosed bottle do block".into()))?;
+    let mut next = start + 1 + end + 1;
+    if prev_blank && lines.get(next).is_some_and(|line| line.is_empty()) {
+        next += 1;
+    }
+    Ok(next)
+}
+
+fn rewrite_line(line: &str, target: &RewriteTarget<'_>, out: &mut Vec<String>) {
+    if parse_top_level_quoted(line, "url").is_some() {
+        out.push(format!("  url \"{}\"", target.url));
+        if !target.has_version
+            && let Some(ver) = target.explicit_version
+        {
+            out.push(format!("  version \"{ver}\""));
+        }
+    } else if is_top_level_sha256(line).is_some() {
+        out.push(format!("  sha256 \"{}\"", target.sha));
+    } else if parse_top_level_quoted(line, "version").is_some()
+        && let Some(ver) = target.explicit_version
+    {
+        out.push(format!("  version \"{ver}\""));
+    } else {
+        out.push(line.to_owned());
+    }
 }
 
 /// Rewrite a formula's single top-level `url` and `sha256`, optionally set/update `version`,
@@ -284,117 +351,103 @@ pub fn rewrite_formula(
     explicit_version: Option<&str>,
 ) -> Result<String, Error> {
     let sha = validate_sha256(new_sha256)?;
-    let had_trailing_newline = text.ends_with('\n');
     let lines: Vec<&str> = text.lines().collect();
-
-    let mut url_count = 0usize;
-    let mut sha_count = 0usize;
-    let mut version_count = 0usize;
-    for &line in &lines {
-        if parse_top_level_quoted(line, "url").is_some() {
-            url_count += 1;
-        } else if let Some(existing) = parse_top_level_quoted(line, "sha256")
-            && is_hex(existing, 64)
-        {
-            sha_count += 1;
-        } else if parse_top_level_quoted(line, "version").is_some() {
-            version_count += 1;
-        }
-    }
-    if url_count != 1 || sha_count != 1 {
-        return Err(Error::Failed(format!(
-            "expected 1 top-level url and 1 top-level sha256, got {url_count} and {sha_count}"
-        )));
-    }
-    if version_count > 1 {
-        return Err(Error::Failed(format!(
-            "expected at most 1 top-level version, got {version_count}"
-        )));
-    }
+    let has_version = count_top_level_fields(&lines)?;
+    let target = RewriteTarget {
+        url: new_url,
+        sha: &sha,
+        explicit_version,
+        has_version,
+    };
 
     let mut out: Vec<String> = Vec::with_capacity(lines.len() + 1);
     let mut idx = 0usize;
     while idx < lines.len() {
-        let line = lines[idx];
-        if line == "  bottle do" {
-            let mut closed = false;
-            idx += 1;
-            while idx < lines.len() {
-                if lines[idx] == "  end" {
-                    closed = true;
-                    idx += 1;
-                    break;
-                }
-                idx += 1;
-            }
-            if !closed {
-                return Err(Error::Failed("unclosed bottle do block".into()));
-            }
-            if idx < lines.len()
-                && lines[idx].is_empty()
-                && out.last().is_some_and(String::is_empty)
-            {
-                idx += 1;
-            }
-            continue;
-        }
-
-        if parse_top_level_quoted(line, "url").is_some() {
-            out.push(format!("  url \"{new_url}\""));
-            if let Some(ver) = explicit_version
-                && version_count == 0
-            {
-                out.push(format!("  version \"{ver}\""));
-            }
-        } else if let Some(existing) = parse_top_level_quoted(line, "sha256")
-            && is_hex(existing, 64)
-        {
-            out.push(format!("  sha256 \"{sha}\""));
-        } else if parse_top_level_quoted(line, "version").is_some() {
-            if let Some(ver) = explicit_version {
-                out.push(format!("  version \"{ver}\""));
-            } else {
-                out.push(line.to_owned());
-            }
+        if lines[idx] == "  bottle do" {
+            let prev_blank = out.last().is_some_and(String::is_empty);
+            idx = skip_bottle_block(&lines, idx, prev_blank)?;
         } else {
-            out.push(line.to_owned());
+            rewrite_line(lines[idx], &target, &mut out);
+            idx += 1;
         }
-        idx += 1;
     }
 
     let mut rendered = out.join("\n");
-    if had_trailing_newline {
+    if text.ends_with('\n') {
         rendered.push('\n');
     }
     Ok(rendered)
 }
 
-/// Validate inputs against the manifest and update `formula_file` in place.
+/// Validate `input` against the manifest and update `formula_file` in place.
 pub fn bump_formula_file(
-    formula_name: &str,
     formula_file: &Path,
-    version_raw: &str,
-    url_raw: &str,
-    sha256_raw: &str,
+    input: &BumpInput<'_>,
 ) -> Result<ManifestEntry, Error> {
-    let formula_name = formula_name.trim();
-    let version = parse_semver(version_raw.trim())?;
+    let version = parse_semver(input.version.trim())?;
     let version_str = version.to_string();
-    let url = url_raw.trim();
-    let sha256 = validate_sha256(sha256_raw)?;
-    let entry = lookup(formula_name)?;
+    let url = input.url.trim();
+    let sha256 = validate_sha256(input.sha256)?;
+    let entry = lookup(input.formula.trim())?;
     let is_commit_pinned = entry.validate_url(&version_str, url)?;
 
     let text = py::read_text(formula_file)?;
-    let explicit_version = if entry.requires_version && is_commit_pinned {
-        Some(version_str.as_str())
-    } else {
-        None
-    };
+    let explicit_version =
+        (entry.requires_version && is_commit_pinned).then_some(version_str.as_str());
     let updated = rewrite_formula(&text, url, &sha256, explicit_version)?;
     fs::write(formula_file, updated)
         .map_err(|error| py::io_error(&error, &formula_file.display().to_string()))?;
     Ok(entry)
+}
+
+fn find_single_asset<'a>(
+    entry: ManifestEntry,
+    expected_name: &str,
+    tag: &str,
+    release: &'a Value,
+) -> Result<&'a Value, Error> {
+    let assets = release
+        .get("assets")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            Error::Failed(format!(
+                "{}: release {tag} has no assets array",
+                entry.formula
+            ))
+        })?;
+    let matching: Vec<&Value> = assets
+        .iter()
+        .filter(|asset| asset.get("name").and_then(Value::as_str) == Some(expected_name))
+        .collect();
+    if matching.len() != 1 {
+        return Err(Error::Failed(format!(
+            "{}: expected 1 asset named '{expected_name}' in release {tag}, found {}",
+            entry.formula,
+            matching.len()
+        )));
+    }
+    Ok(matching[0])
+}
+
+fn extract_asset_digest(
+    entry: ManifestEntry,
+    expected_name: &str,
+    tag: &str,
+    asset: &Value,
+) -> Result<String, Error> {
+    let digest = asset.get("digest").and_then(Value::as_str).ok_or_else(|| {
+        Error::Failed(format!(
+            "{}: asset '{expected_name}' in release {tag} missing sha256 digest",
+            entry.formula
+        ))
+    })?;
+    let hex = digest.strip_prefix("sha256:").ok_or_else(|| {
+        Error::Failed(format!(
+            "{}: asset '{expected_name}' digest '{digest}' must start with sha256:",
+            entry.formula
+        ))
+    })?;
+    validate_sha256(hex)
 }
 
 fn extract_release_asset(
@@ -410,27 +463,7 @@ fn extract_release_asset(
     let expected_url = entry
         .expected_release_url(&version_str)
         .expect("uploaded asset entry has release url");
-    let assets = release
-        .get("assets")
-        .and_then(Value::as_array)
-        .ok_or_else(|| {
-            Error::Failed(format!(
-                "{}: release {tag} has no assets array",
-                entry.formula
-            ))
-        })?;
-    let matching: Vec<&Value> = assets
-        .iter()
-        .filter(|asset| asset.get("name").and_then(Value::as_str) == Some(expected_name.as_str()))
-        .collect();
-    if matching.len() != 1 {
-        return Err(Error::Failed(format!(
-            "{}: expected 1 asset named '{expected_name}' in release {tag}, found {}",
-            entry.formula,
-            matching.len()
-        )));
-    }
-    let asset = matching[0];
+    let asset = find_single_asset(entry, &expected_name, tag, release)?;
     let download_url = asset
         .get("browser_download_url")
         .and_then(Value::as_str)
@@ -446,20 +479,88 @@ fn extract_release_asset(
             entry.formula
         )));
     }
-    let digest = asset.get("digest").and_then(Value::as_str).ok_or_else(|| {
-        Error::Failed(format!(
-            "{}: asset '{expected_name}' in release {tag} missing sha256 digest",
-            entry.formula
-        ))
-    })?;
-    let hex = digest.strip_prefix("sha256:").ok_or_else(|| {
-        Error::Failed(format!(
-            "{}: asset '{expected_name}' digest '{digest}' must start with sha256:",
-            entry.formula
-        ))
-    })?;
-    let sha256 = validate_sha256(hex)?;
+    let sha256 = extract_asset_digest(entry, &expected_name, tag, asset)?;
     Ok((expected_name, expected_url, sha256))
+}
+
+fn parse_stable_release(release: &Value, tag_prefix: &str) -> Option<(SemVer, String)> {
+    let is_draft = release.get("draft").and_then(Value::as_bool) == Some(true);
+    let is_pre = release.get("prerelease").and_then(Value::as_bool) == Some(true);
+    if is_draft || is_pre {
+        return None;
+    }
+    let tag = release.get("tag_name").and_then(Value::as_str)?;
+    let ver = parse_semver(tag.strip_prefix(tag_prefix)?).ok()?;
+    Some((ver, tag.to_owned()))
+}
+
+fn find_latest_stable(
+    entry: ManifestEntry,
+    items: &[Value],
+) -> Result<(SemVer, String, &Value), Error> {
+    items
+        .iter()
+        .filter_map(|release| {
+            let (ver, tag) = parse_stable_release(release, entry.tag_prefix)?;
+            Some((ver, tag, release))
+        })
+        .max_by_key(|(ver, _, _)| *ver)
+        .ok_or_else(|| {
+            Error::Failed(format!(
+                "{}: no matching stable release found in {}",
+                entry.formula, entry.repo
+            ))
+        })
+}
+
+fn verify_same_version(
+    entry: ManifestEntry,
+    current: SemVer,
+    current_sha256: &str,
+    matched: &(SemVer, String, &Value),
+) -> Result<(), Error> {
+    if entry.generated_archive {
+        return Ok(());
+    }
+    let (best_ver, best_tag, best_release) = matched;
+    let (_, _, asset_sha256) = extract_release_asset(entry, *best_ver, best_tag, best_release)?;
+    if asset_sha256 != current_sha256 {
+        return Err(Error::Failed(format!(
+            "{}: integrity error: upstream release {best_tag} sha256 {asset_sha256} differs from recorded {current_sha256} for version {current}",
+            entry.formula
+        )));
+    }
+    Ok(())
+}
+
+fn build_update_decision(
+    entry: ManifestEntry,
+    version: SemVer,
+    tag: String,
+    release: &Value,
+) -> Result<ReleaseDecision, Error> {
+    if entry.generated_archive {
+        if release.get("immutable").and_then(Value::as_bool) != Some(true) {
+            return Err(Error::Failed(format!(
+                "{}: release {tag} must be immutable for generated archive handling",
+                entry.formula
+            )));
+        }
+        return Ok(ReleaseDecision::UpdateGeneratedArchive {
+            entry,
+            version,
+            tag,
+        });
+    }
+    let (asset_name, url, sha256) = extract_release_asset(entry, version, &tag, release)?;
+    Ok(ReleaseDecision::UpdateAsset {
+        entry,
+        version,
+        tag,
+        asset_name,
+        url,
+        sha256,
+    })
 }
 
 /// Select the highest valid stable release for `formula_name` from a GitHub releases JSON array.
@@ -480,81 +581,24 @@ pub fn select_release(
     let items = releases
         .as_array()
         .ok_or_else(|| Error::Failed(format!("{formula_name}: releases JSON must be an array")))?;
+    let matched = find_latest_stable(entry, items)?;
 
-    let mut best: Option<(SemVer, String, &Value)> = None;
-    for release in items {
-        if release.get("draft").and_then(Value::as_bool) == Some(true)
-            || release.get("prerelease").and_then(Value::as_bool) == Some(true)
-        {
-            continue;
-        }
-        let Some(tag) = release.get("tag_name").and_then(Value::as_str) else {
-            continue;
-        };
-        let Some(ver_raw) = tag.strip_prefix(entry.tag_prefix) else {
-            continue;
-        };
-        let Ok(ver) = parse_semver(ver_raw) else {
-            continue;
-        };
-        if best.as_ref().is_none_or(|(best_ver, _, _)| ver > *best_ver) {
-            best = Some((ver, tag.to_owned(), release));
-        }
-    }
-
-    let (best_ver, best_tag, best_release) = best.ok_or_else(|| {
-        Error::Failed(format!(
-            "{formula_name}: no matching stable release found in {}",
-            entry.repo
-        ))
-    })?;
-
-    if best_ver < current {
-        return Ok(ReleaseDecision::UpToDate {
+    match matched.0.cmp(&current) {
+        std::cmp::Ordering::Less => Ok(ReleaseDecision::UpToDate {
             current,
-            latest: best_ver,
-        });
-    }
-
-    if best_ver == current {
-        if !entry.generated_archive {
-            let (_, _, asset_sha256) =
-                extract_release_asset(entry, best_ver, &best_tag, best_release)?;
-            if asset_sha256 != current_sha256 {
-                return Err(Error::Failed(format!(
-                    "{formula_name}: integrity error: upstream release {best_tag} sha256 {asset_sha256} differs from recorded {current_sha256} for version {current}"
-                )));
-            }
+            latest: matched.0,
+        }),
+        std::cmp::Ordering::Equal => {
+            verify_same_version(entry, current, &current_sha256, &matched)?;
+            Ok(ReleaseDecision::UpToDate {
+                current,
+                latest: matched.0,
+            })
         }
-        return Ok(ReleaseDecision::UpToDate {
-            current,
-            latest: best_ver,
-        });
-    }
-
-    if entry.generated_archive {
-        if best_release.get("immutable").and_then(Value::as_bool) != Some(true) {
-            return Err(Error::Failed(format!(
-                "{formula_name}: release {best_tag} must be immutable for generated archive handling"
-            )));
+        std::cmp::Ordering::Greater => {
+            build_update_decision(entry, matched.0, matched.1, matched.2)
         }
-        return Ok(ReleaseDecision::UpdateGeneratedArchive {
-            entry,
-            version: best_ver,
-            tag: best_tag,
-        });
     }
-
-    let (asset_name, url, sha256) =
-        extract_release_asset(entry, best_ver, &best_tag, best_release)?;
-    Ok(ReleaseDecision::UpdateAsset {
-        entry,
-        version: best_ver,
-        tag: best_tag,
-        asset_name,
-        url,
-        sha256,
-    })
 }
 
 /// Format `ReleaseDecision` as `KEY=VALUE` lines for workflow consumption.

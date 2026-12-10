@@ -299,13 +299,13 @@ fn select_release(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
 
 fn bump_formula(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     let formula_path = py::path_str(&values["--formula-file"]);
-    let entry = bump::bump_formula_file(
-        &values["--formula"],
-        Path::new(&formula_path),
-        &values["--version"],
-        &values["--url"],
-        &values["--sha256"],
-    )?;
+    let input = bump::BumpInput {
+        formula: &values["--formula"],
+        version: &values["--version"],
+        url: &values["--url"],
+        sha256: &values["--sha256"],
+    };
+    let entry = bump::bump_formula_file(Path::new(&formula_path), &input)?;
     print(
         out,
         &format!("{}\t{}\t{}", entry.formula, entry.repo, entry.coupled),
