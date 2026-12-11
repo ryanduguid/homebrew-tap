@@ -7,7 +7,7 @@ use ci_tools::Error;
 use common::*;
 use std::{fs, process::Command};
 
-const USAGE: &str = "usage: ci-tools {verify-receipt,select-matrix,ci-table,cited-run-id,latest-run-id} [--option [value] ...]\n";
+const USAGE: &str = "usage: ci-tools {verify-receipt,select-matrix,bottle-matrix,bump-manifest,select-release,bump-formula,ci-table,cited-run-id,latest-run-id} [--option [value] ...]\n";
 
 #[test]
 fn help_exits_zero() {
