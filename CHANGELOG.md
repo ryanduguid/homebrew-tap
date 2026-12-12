@@ -1,12 +1,11 @@
 # Changelog
 
-All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Each formula version is tagged `<formula>-<version>` on the commit that sets it.
+All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release. The tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Formula version tags use `<formula>-<version>` on the commit that sets the version.
 
 ## 2026-12-12
 
-- Added prebuilt bottles for `ozzit` 3.13.0 (`arm64_tahoe`, `arm64_linux` and `x86_64_linux`).
-- Updated `monthly-close-control-plane` to 1.6.1 and cleared the 1.5.1 bottle digests until new bottles are published.
-- Updated `review-ready-gate` to 1.3.1.
+- Updated `aus-accounting-mcp` to 0.15.0 with the matching `australian-tax-calculators` 2.1.1.
+- Added prebuilt bottles for `monthly-close-control-plane` 1.6.1, `review-ready-gate` 1.3.1 and `ozzit` 3.13.0 on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 
 ## 2026-12-10
 
