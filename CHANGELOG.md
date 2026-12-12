@@ -4,6 +4,8 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 
 ## 2026-12-12
 
+- Updated `release-policy` to 0.12.1. It builds from source until bottles for this version are available.
+- Updated `tax-radar-au` to 0.13.0.
 - Updated `aus-accounting-mcp` to 0.15.0 with the matching `australian-tax-calculators` 2.1.1.
 - Added prebuilt bottles for `monthly-close-control-plane` 1.6.1, `review-ready-gate` 1.3.1 and `ozzit` 3.13.0 on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 

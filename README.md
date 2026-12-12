@@ -105,12 +105,11 @@ tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap -
 - Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 8 Rust CLI formulae; `workflow_dispatch` supports manual bumps). Store `TAP_PR_TOKEN` in the `tap-pr-automation` GitHub Environment restricted to `main`, rather than as an unscoped repository secret.
 - `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins, so bump the 2 together; CI retests a formula's dependents when it changes.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
-- Automated bump and bottle workflows open unsigned draft PRs; because `main` requires signed commits, follow this replacement lifecycle before merging:
-  1. Automation opens an unsigned draft PR.
-  2. A maintainer reviews the proposed source URL, version and checksum.
-  3. The maintainer updates any coupled formulae (such as `aus-accounting-mcp` when `australian-tax-calculators` changes).
-  4. The maintainer rewrites the unsigned commit with a verified signature and force-pushes the branch (adding a signed commit on top of an unsigned commit does not satisfy required signed commits).
-  5. CI passes and the PR is marked ready for review.
+- Automated bump and bottle workflows open unsigned drafts. To meet the signed commit requirement on `main`:
+  1. Verify the version, source URL and checksum against the release. Check any staged bottles.
+  2. Start a branch from `main`, copy the verified changes and update any coupled formulae.
+  3. Compare the result with the draft. Sign the commit and open a replacement draft linking the original.
+  4. Check the audit and install results before marking the replacement ready. After it merges, close the original draft.
 
 Changes are listed in [CHANGELOG.md](CHANGELOG.md). To contribute, read the [contributing guide](https://github.com/ryanduguid/.github/blob/main/CONTRIBUTING.md); to report a vulnerability, follow the [security policy](https://github.com/ryanduguid/.github/blob/main/SECURITY.md).
 
