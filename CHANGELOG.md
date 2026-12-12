@@ -2,6 +2,12 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release; the tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Each formula version is tagged `<formula>-<version>` on the commit that sets it.
 
+## 2026-12-12
+
+- Added prebuilt bottles for `ozzit` 3.13.0 (`arm64_tahoe`, `arm64_linux` and `x86_64_linux`).
+- Updated `monthly-close-control-plane` to 1.6.1 and cleared the 1.5.1 bottle digests until new bottles are published.
+- Updated `review-ready-gate` to 1.3.1.
+
 ## 2026-12-10
 
 - Updated `monthly-close-control-plane` to 1.5.1.
