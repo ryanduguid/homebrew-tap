@@ -44,8 +44,9 @@ fn errors_exit_one_and_usage_errors_exit_two() {
     assert_eq!(
         String::from_utf8_lossy(&output.stderr),
         format!(
-            "ci-tools: {}: No such file or directory (os error 2)\n",
-            missing.display()
+            "ci-tools: {}: {}\n",
+            missing.display(),
+            fs::read(&missing).expect_err("missing file")
         )
     );
 
@@ -61,9 +62,12 @@ fn errors_exit_one_and_usage_errors_exit_two() {
 
 #[test]
 fn non_utf8_arguments_are_usage_errors() {
-    use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+    #[cfg(unix)]
+    let invalid = <std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(b"\xff");
+    #[cfg(windows)]
+    let invalid = <std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(&[0xd800]);
     let output = Command::new(env!("CARGO_BIN_EXE_ci-tools"))
-        .arg(OsStr::from_bytes(b"\xff"))
+        .arg(invalid)
         .output()
         .expect("runs");
     assert_eq!(output.status.code(), Some(2));
@@ -193,8 +197,9 @@ fn values_are_taken_verbatim() {
     assert_eq!(
         result.map_err(|error| error.to_string()),
         Err(format!(
-            "ci-tools: {}: No such file or directory (os error 2)",
-            blocked.display()
+            "ci-tools: {}: {}",
+            blocked.display(),
+            fs::read(&blocked).expect_err("missing output directory")
         ))
     );
 }
@@ -238,7 +243,10 @@ fn command_failures_propagate() {
     let args = |list: &[&str]| -> Vec<String> { list.iter().map(|a| (*a).to_owned()).collect() };
     assert_eq!(
         ci_tools::run(&args(&["select-matrix", "-h"]), &mut Closed),
-        Err(Error::Failed("<stdout>: Broken pipe (os error 32)".into()))
+        Err(Error::Failed(format!(
+            "<stdout>: {}",
+            std::io::Error::from_raw_os_error(32)
+        )))
     );
 
     let tmp = tempfile::tempdir().expect("tempdir");
@@ -259,8 +267,9 @@ fn command_failures_propagate() {
     assert_eq!(
         failure(result),
         format!(
-            "{}: No such file or directory (os error 2)",
-            missing.display()
+            "{}: {}",
+            missing.display(),
+            fs::read(&missing).expect_err("missing changes")
         )
     );
     assert!(!out.exists());

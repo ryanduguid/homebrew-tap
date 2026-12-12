@@ -151,8 +151,9 @@ fn select_matrix_missing_dir_and_unreadable_formula() {
     assert_eq!(
         failure(matrix::select(&fdir, &[], true)),
         format!(
-            "{}: Is a directory (os error 21)",
-            fdir.join("dir.rb").display()
+            "{}: {}",
+            fdir.join("dir.rb").display(),
+            fs::read(fdir.join("dir.rb")).expect_err("directory")
         )
     );
 }

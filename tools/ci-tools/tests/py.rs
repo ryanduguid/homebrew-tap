@@ -19,6 +19,8 @@ fn strings_split_strip_and_paths() {
     assert_eq!(py::path_str("./"), ".");
     assert_eq!(py::name("a/b.rb/"), "b.rb");
     assert_eq!(py::name("/"), "");
+    let path = std::path::Path::new("Formula").join("aus-accounting-mcp.rb");
+    assert_eq!(py::stem(path.to_str().unwrap()), "aus-accounting-mcp");
     for (path, stem) in [
         ("Formula/x.rb", "x"),
         (".rb", ".rb"),

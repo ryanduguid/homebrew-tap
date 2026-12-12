@@ -413,7 +413,14 @@ fn command_line_modes() {
     fs::set_permissions(&readme_path, readonly).expect("chmod");
     assert_eq!(
         failure(cli(&table_args(root, &["--write"])).0),
-        format!("{}: Permission denied (os error 13)", s(&readme_path))
+        format!(
+            "{}: {}",
+            s(&readme_path),
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&readme_path)
+                .expect_err("read-only file")
+        )
     );
     for (extra, message) in [
         (

@@ -172,8 +172,9 @@ fn parse_reads_files_with_universal_newlines() {
     assert_eq!(
         failure(formula::parse(s(&missing))),
         format!(
-            "{}: No such file or directory (os error 2)",
-            missing.display()
+            "{}: {}",
+            missing.display(),
+            fs::read(&missing).expect_err("missing formula")
         )
     );
 }
