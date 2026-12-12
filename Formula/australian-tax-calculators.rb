@@ -1,8 +1,8 @@
 class AustralianTaxCalculators < Formula
   desc "Deterministic Rust CLI covering 179 bounded Australian tax and super worksheets"
   homepage "https://duguid.com.au/tools/australian-tax-ai-agents/"
-  url "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.0.0/australian-tax-calculators-2.0.0.tar.gz"
-  sha256 "a9b1f27e58db42536ba9f26cde2102e89282a8ebd3e1248e92b1e08dc087b608"
+  url "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.1.1/australian-tax-calculators-2.1.1.tar.gz"
+  sha256 "5ce4dd40f109ff8dc5f64b679c9c1e03d45be798563b9364983da7bf4f0b9a31"
   license "AGPL-3.0-or-later"
 
   depends_on "rust" => :build
