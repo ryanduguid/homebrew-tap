@@ -5,6 +5,13 @@ class MonthlyCloseControlPlane < Formula
   sha256 "06da25b54d65271ecced4f09e219873d63b74afaef6547e5014ce42d65b8e644"
   license "AGPL-3.0-or-later"
 
+  bottle do
+    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-monthly-close-control-plane-1.6.1"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "476f7d46c1e67ae2879d82befd21ee70722ce07db13bb0b15f9d545afcdc3d5b"
+    sha256 cellar: :any,                 arm64_linux:  "4100b106c3c67d0845b5ce03cdd391dbff65c3714d9166887f6716e60a852c04"
+    sha256 cellar: :any,                 x86_64_linux: "10d42115b3ce8403178adabe68a4d32d4ddbd47b382d9f01c1ac3fb3c85d75e3"
+  end
+
   depends_on "rust" => :build
 
   def install
