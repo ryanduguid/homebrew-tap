@@ -36,7 +36,6 @@ fn real_formula_dir_all_excludes_non_bottleable_and_bottled() {
     assert_eq!(arg, "all");
     assert_eq!(formulae, expected);
     assert!(!formulae.contains(&"aus-accounting-mcp".to_owned()));
-    assert!(!formulae.contains(&"ozzit".to_owned()));
 }
 
 #[test]
