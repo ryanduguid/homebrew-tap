@@ -2,9 +2,13 @@
 
 mod common;
 
-use ci_tools::{Error, receipt::verify};
+use ci_tools::receipt::verify;
 use common::*;
-use std::{fs, os::unix::fs::symlink};
+use std::fs;
+#[cfg(unix)]
+use std::os::unix::fs::{symlink, symlink as symlink_file};
+#[cfg(windows)]
+use std::os::windows::fs::{symlink_dir as symlink, symlink_file};
 
 #[test]
 fn verify_receipt_valid_and_cli_outputs() {
@@ -114,7 +118,7 @@ fn verify_receipt_rejects_a_symlinked_receipt() {
     let other_json = sym_rcpt.join("other.json");
     fs::copy(&rcpt_file, &other_json).expect("copy");
     fs::remove_file(&rcpt_file).expect("unlink");
-    symlink(&other_json, &rcpt_file).expect("symlink");
+    symlink_file(&other_json, &rcpt_file).expect("symlink");
     assert!(
         failure(verify(s(&c_sym), "ozzit", "3.8.0", "ryanduguid/tap"))
             .starts_with("Expected non-symlink receipt file: ")
@@ -264,8 +268,10 @@ fn verify_receipt_reports_missing_fields_bad_json_and_unsafe_metadata() {
     );
 }
 
+#[cfg(unix)]
 #[test]
 fn verify_receipt_reports_an_unreadable_keg() {
+    use ci_tools::Error;
     use std::os::unix::fs::PermissionsExt;
     let tmp = tempfile::tempdir().expect("tempdir");
     let (cellar, _) = default_tree(tmp.path());

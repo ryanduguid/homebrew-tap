@@ -66,14 +66,14 @@ pub fn path_str(raw: &str) -> String {
     }
 }
 
-/// `PurePosixPath(path).name`.
+/// The last component of a native path or a slash-separated Git path.
 pub fn name(path: &str) -> &str {
-    path.rsplit('/')
+    path.rsplit(std::path::is_separator)
         .find(|part| !part.is_empty() && *part != ".")
         .unwrap_or("")
 }
 
-/// `PurePosixPath(path).stem`.
+/// The last component without its final extension.
 pub fn stem(path: &str) -> &str {
     let name = name(path);
     match name.rfind('.') {
