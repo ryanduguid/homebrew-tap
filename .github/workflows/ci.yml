@@ -155,10 +155,13 @@ jobs:
           FORMULA: ${{ matrix.formula }}
         run: |
           set -euo pipefail
-          install_flags=(--verbose)
-          need_source=true
-          if grep -qE '^[[:space:]]*bottle do$' "Formula/${FORMULA}.rb"; then
-            bottle_info="$(brew info --json=v2 "ryanduguid/tap/$FORMULA")"
+          formula_needs_source() {
+            local f="$1"
+            if ! grep -qE '^[[:space:]]*bottle do$' "Formula/${f}.rb"; then
+              return 0
+            fi
+            local bottle_info bottle_urls b_url code
+            bottle_info="$(brew info --json=v2 "ryanduguid/tap/$f")"
             # Bottle files this runner can pour: `all`, or the tag for its OS and architecture.
             bottle_urls="$(jq -r --arg os "$(uname -s)" --arg arch "$(uname -m | tr '[:upper:]' '[:lower:]')" '
               def arm: $arch == "arm64" or $arch == "aarch64";
@@ -171,24 +174,31 @@ jobs:
               | (.bottle.stable.files // {}) | to_entries[]
               | select((.key | compat) and ((.value.url // "") != ""))
               | .value.url' <<< "$bottle_info")"
-            if [ -n "$bottle_urls" ]; then
-              need_source=false
-              while IFS= read -r b_url; do
-                [ -n "$b_url" ] || continue
-                code="$(curl -sS -L -r 0-0 -o /dev/null -w '%{http_code}' --retry 2 --retry-delay 1 --max-time 15 "$b_url" || true)"
-                if [ "$code" = "200" ] || [ "$code" = "206" ]; then
-                  continue
-                elif [ "$code" = "404" ] || [ "$code" = "410" ]; then
-                  need_source=true
-                  break
-                else
-                  echo "Unexpected HTTP ${code:-000} probing bottle URL $b_url" >&2
-                  exit 1
-                fi
-              done <<< "$bottle_urls"
+            if [ -z "$bottle_urls" ]; then
+              return 0
             fi
-          fi
-          if [ "$need_source" = "true" ]; then
+            while IFS= read -r b_url; do
+              [ -n "$b_url" ] || continue
+              code="$(curl -sS -L -r 0-0 -o /dev/null -w '%{http_code}' --retry 2 --retry-delay 1 --max-time 15 "$b_url" || true)"
+              if [ "$code" = "200" ] || [ "$code" = "206" ]; then
+                continue
+              elif [ "$code" = "404" ] || [ "$code" = "410" ]; then
+                return 0
+              else
+                echo "Unexpected HTTP ${code:-000} probing bottle URL $b_url" >&2
+                exit 1
+              fi
+            done <<< "$bottle_urls"
+            return 1
+          }
+          while IFS= read -r dep; do
+            [ -n "$dep" ] || continue
+            if formula_needs_source "$dep"; then
+              brew install --verbose --build-from-source "ryanduguid/tap/$dep"
+            fi
+          done < <(brew deps --full-name "ryanduguid/tap/$FORMULA" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')
+          install_flags=(--verbose)
+          if formula_needs_source "$FORMULA"; then
             install_flags+=(--build-from-source)
           fi
           brew install "${install_flags[@]}" "ryanduguid/tap/$FORMULA"

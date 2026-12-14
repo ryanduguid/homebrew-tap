@@ -33,7 +33,16 @@ jobs:
           brew trust ryanduguid/tap
           mkdir -p "$(brew --cache)/tap-formula-coverage"
           shopt -s globstar nullglob
+          independent=()
+          dependent=()
           for recipe in Formula/**/*.rb; do
+            if grep -qE '^[[:space:]]*depends_on[[:space:]]+"ryanduguid/tap/' "$recipe"; then
+              dependent+=("$recipe")
+            else
+              independent+=("$recipe")
+            fi
+          done
+          for recipe in "${independent[@]}" "${dependent[@]}"; do
             formula="ryanduguid/tap/$(basename "$recipe" .rb)"
             command=install
             if [[ -n "$(brew list --versions "$formula")" ]]; then
