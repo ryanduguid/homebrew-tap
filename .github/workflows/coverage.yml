@@ -33,24 +33,28 @@ jobs:
           brew trust ryanduguid/tap
           mkdir -p "$(brew --cache)/tap-formula-coverage"
           shopt -s globstar nullglob
-          independent=()
-          dependent=()
-          for recipe in Formula/**/*.rb; do
-            formula_name="$(basename "$recipe" .rb)"
-            if [ -n "$(brew deps --include-build --full-name "ryanduguid/tap/$formula_name" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')" ]; then
-              dependent+=("$recipe")
-            else
-              independent+=("$recipe")
+          declare -A measured=()
+          measure_formula() {
+            local name="$1"
+            if [[ -n "${measured[$name]:-}" ]]; then
+              return 0
             fi
-          done
-          for recipe in "${independent[@]}" "${dependent[@]}"; do
-            formula="ryanduguid/tap/$(basename "$recipe" .rb)"
-            command=install
+            measured[$name]=1
+            local dep
+            while IFS= read -r dep; do
+              [ -n "$dep" ] || continue
+              measure_formula "$dep"
+            done < <(brew deps --include-build --topological --full-name "ryanduguid/tap/$name" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')
+            local formula="ryanduguid/tap/$name"
+            local command=install
             if [[ -n "$(brew list --versions "$formula")" ]]; then
               command=reinstall
             fi
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" "$command" --build-from-source "$formula"
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" test "$formula"
+          }
+          for recipe in Formula/**/*.rb; do
+            measure_formula "$(basename "$recipe" .rb)"
           done
           brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/report.rb" "$RUNNER_TEMP/coverage-formulae.lcov"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
