@@ -196,7 +196,7 @@ jobs:
             if formula_needs_source "$dep"; then
               brew install --verbose --build-from-source "ryanduguid/tap/$dep"
             fi
-          done < <(brew deps --full-name "ryanduguid/tap/$FORMULA" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')
+          done < <(brew deps --include-build --topological --full-name "ryanduguid/tap/$FORMULA" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')
           install_flags=(--verbose)
           if formula_needs_source "$FORMULA"; then
             install_flags+=(--build-from-source)

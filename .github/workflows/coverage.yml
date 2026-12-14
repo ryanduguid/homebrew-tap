@@ -36,7 +36,8 @@ jobs:
           independent=()
           dependent=()
           for recipe in Formula/**/*.rb; do
-            if grep -qE '^[[:space:]]*depends_on[[:space:]]+"ryanduguid/tap/' "$recipe"; then
+            formula_name="$(basename "$recipe" .rb)"
+            if [ -n "$(brew deps --include-build --full-name "ryanduguid/tap/$formula_name" | awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }')" ]; then
               dependent+=("$recipe")
             else
               independent+=("$recipe")
