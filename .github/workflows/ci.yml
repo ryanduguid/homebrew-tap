@@ -241,9 +241,32 @@ jobs:
           tar -xzf "$archive" -C "$RUNNER_TEMP" release-policy
           "$RUNNER_TEMP/release-policy" check-llms --repository ryanduguid/homebrew-tap
 
+  # The README install command, on the runner's Homebrew, with the tap left untrusted.
+  readme-install:
+    name: readme-install
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install as the README says
+        run: |
+          set -euo pipefail
+          export PATH="/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:$PATH"
+          unset HOMEBREW_NO_REQUIRE_TAP_TRUST
+          brew --version
+          # Tap this checkout so the install uses this commit's formula, but do not trust it.
+          brew tap ryanduguid/tap "$GITHUB_WORKSPACE"
+          brew tap-info --json=v1 ryanduguid/tap | jq -e '.[0].trusted == false'
+          brew install ryanduguid/tap/ozzit
+          ozzit verify_workbook "$(brew --prefix)/share/ozzit/ozzit.xlsx"
+
   test-formulae:
     name: test-formulae (${{ matrix.os }})
-    needs: [prepare, test-formulae-formula, llms]
+    needs: [prepare, test-formulae-formula, llms, readme-install]
     if: ${{ always() }}
     permissions:
       contents: read
@@ -264,6 +287,7 @@ jobs:
           TARGET_OS: ${{ matrix.os }}
           PREPARE_RESULT: ${{ needs.prepare.result }}
           LLMS_RESULT: ${{ needs.llms.result }}
+          README_INSTALL_RESULT: ${{ needs.readme-install.result }}
           HAS_WORK: ${{ needs.prepare.outputs.has_work }}
         run: |
           set -euo pipefail
@@ -273,6 +297,10 @@ jobs:
           fi
           if [ "$LLMS_RESULT" != "success" ]; then
             echo "llms job failed: $LLMS_RESULT" >&2
+            exit 1
+          fi
+          if [ "$README_INSTALL_RESULT" != "success" ]; then
+            echo "readme-install job failed: $README_INSTALL_RESULT" >&2
             exit 1
           fi
           if [ "$HAS_WORK" != "true" ]; then

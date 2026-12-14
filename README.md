@@ -20,15 +20,16 @@ Homebrew formulae and prebuilt bottles for tools published by Ryan Duguid.
 ## Install
 
 ```sh
-brew tap ryanduguid/tap
-brew install ozzit
-brew install australian-tax-calculators
+brew install ryanduguid/tap/ozzit
+brew install ryanduguid/tap/australian-tax-calculators
 ```
 
-Or in one command:
+Since Homebrew 6.0.0, a third-party tap must be trusted before its formulae load. Installing by full name taps this repository and trusts only that formula. To install by short name instead, trust the formula first, as the [Tap Trust guide](https://docs.brew.sh/Tap-Trust) explains:
 
 ```sh
-brew install ryanduguid/tap/ozzit
+brew tap ryanduguid/tap
+brew trust --formula ryanduguid/tap/ozzit
+brew install ozzit
 ```
 
 ### Verify bottle provenance
@@ -69,6 +70,7 @@ The `Test Homebrew formulae` workflow runs on macOS and Linux for each pull requ
 
 ```sh
 brew tap ryanduguid/tap
+brew trust ryanduguid/tap
 brew style ryanduguid/tap
 brew audit --strict --online --formula ryanduguid/tap/<formula>
 brew install --build-from-source ryanduguid/tap/<formula>   # or from its bottle, where it has one
