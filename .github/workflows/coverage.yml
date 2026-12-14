@@ -27,20 +27,37 @@ jobs:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
+          set -euo pipefail
           brew tap ryanduguid/tap "$GITHUB_WORKSPACE"
           tap=$(brew --repository ryanduguid/tap)
           test "$(git -C "$tap" rev-parse HEAD)" = "$(git rev-parse HEAD)"
           brew trust ryanduguid/tap
           mkdir -p "$(brew --cache)/tap-formula-coverage"
           shopt -s globstar nullglob
-          for recipe in Formula/**/*.rb; do
-            formula="ryanduguid/tap/$(basename "$recipe" .rb)"
-            command=install
-            if [[ -n "$(brew list --versions "$formula")" ]]; then
+          declare -A measured=()
+          measure_formula() {
+            local name="$1"
+            if [[ -n "${measured[$name]:-}" ]]; then
+              return 0
+            fi
+            measured[$name]=1
+            local raw_deps tap_deps dep
+            raw_deps="$(brew deps --include-build --topological --full-name "ryanduguid/tap/$name")"
+            tap_deps="$(awk -F/ '$1 == "ryanduguid" && $2 == "tap" { print $3 }' <<< "$raw_deps")"
+            while IFS= read -r dep; do
+              [ -n "$dep" ] || continue
+              measure_formula "$dep"
+            done <<< "$tap_deps"
+            local formula="ryanduguid/tap/$name"
+            local command=install
+            if brew list --versions "$formula" >/dev/null 2>&1; then
               command=reinstall
             fi
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" "$command" --build-from-source "$formula"
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" test "$formula"
+          }
+          for recipe in Formula/**/*.rb; do
+            measure_formula "$(basename "$recipe" .rb)"
           done
           brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/report.rb" "$RUNNER_TEMP/coverage-formulae.lcov"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
