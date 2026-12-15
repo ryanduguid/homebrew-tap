@@ -9,7 +9,7 @@
 
 <div align="center">
 
-[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml)
+[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![Codecov](https://codecov.io/gh/ryanduguid/homebrew-tap/graph/badge.svg)](https://codecov.io/gh/ryanduguid/homebrew-tap) [![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/901b0b01cbfd4e40a9389ff7dadd9c52)](https://app.codacy.com/gh/ryanduguid/homebrew-tap/dashboard)<br> [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/homebrew-tap.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/homebrew-tap) [![dependency status](https://deps.rs/repo/github/ryanduguid/homebrew-tap/status.svg?path=tools/ci-tools)](https://deps.rs/repo/github/ryanduguid/homebrew-tap?path=tools/ci-tools) [![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
 
 [Install](#install) · [Available formulae](#available-formulae) · [Tested in CI](#tested-in-ci) · [Maintenance](#maintenance) · [Licence](#licence)
 
@@ -80,19 +80,19 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #191 (`48975528721`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/48975528721) on `2026-12-12T12:42:18Z` (`main` at `c408b16`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #214 (`49307304242`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/49307304242) on `2026-12-14T14:19:01Z` (`main` at `a36bf23`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aus-accounting-mcp` | 0.15.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `australian-tax-calculators` | 2.1.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 2.1.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `ozzit` | 3.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.12.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `release-policy` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `review-ready-gate` | 1.3.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `tax-radar-au` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `tax-radar-au` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 <!-- tested-in-ci:end -->
 
 On a pull request, CI compares these rows with the latest completed run on `main` and does not verify the 'Last verified' line, so a citation that is stale, untrue or names a run that does not exist passes there; on pushes to `main`, CI checks that the citation names a real run and that the table lists that run's formulae and versions, so a citation naming no real run fails on `main` after the merge. Change the line only with `ci-table --write`.
