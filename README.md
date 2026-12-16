@@ -80,7 +80,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #225 (`49692372757`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/49692372757) on `2026-12-16T01:23:55Z` (`main` at `0e29db9`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #228 (`49703924759`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/49703924759) on `2026-12-16T02:43:07Z` (`main` at `a7ed6c2`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -88,7 +88,7 @@ Last verified against [`Test Homebrew formulae` run #225 (`49692372757`)](https:
 | `australian-tax-calculators` | 2.1.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `ozzit` | 3.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `release-policy` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `review-ready-gate` | 1.3.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `tax-radar-au` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
