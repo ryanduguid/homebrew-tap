@@ -1,16 +1,9 @@
 class TaxRadarAu < Formula
   desc "Commonwealth tax legislation corpus builder and change-review queue CLIs"
   homepage "https://github.com/ryanduguid/PaulGoodman"
-  url "https://github.com/ryanduguid/PaulGoodman/releases/download/v0.13.0/au-tax-legislation-corpus-builder-0.13.0.tar.gz"
-  sha256 "7d8807f006dc36bbe9be1ae3d6641e5b3491dd5e74c009aa4b44273d44625d76"
+  url "https://github.com/ryanduguid/PaulGoodman/releases/download/v0.14.0/au-tax-legislation-corpus-builder-0.14.0.tar.gz"
+  sha256 "e6d4c9fdf91b753d38c9efd9ccabbf0aa5a57a39d5fc30ae5ede9b0de0d1099b"
   license "Apache-2.0"
-
-  bottle do
-    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-tax-radar-au-0.13.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "14f09a710dd283c381300b17a9954287860523a363898accf37c7820bea52402"
-    sha256 cellar: :any,                 arm64_linux:  "e78bfdd11b45811f34c3c1785721b448657c55aa38fa15737f47af303f46b2e6"
-    sha256 cellar: :any,                 x86_64_linux: "461dc2644b1f68a96f5e5c0cbdf3add3270161fd9a058e4bd271f8a8c98cc96c"
-  end
 
   depends_on "rust" => :build
 
