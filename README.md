@@ -84,8 +84,8 @@ Last verified against [`Test Homebrew formulae` run #228 (`49703924759`)](https:
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
-| `aus-accounting-mcp` | 0.15.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `australian-tax-calculators` | 2.1.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `aus-accounting-mcp` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 2.1.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `ozzit` | 3.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
