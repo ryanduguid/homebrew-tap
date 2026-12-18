@@ -185,13 +185,20 @@ impl Api<'_> {
         format!("https://{API_HOST}/repos/{}/{path}", self.repo)
     }
 
-    /// The latest completed `ci.yml` run on `branch` amongst the 10 the API
-    /// lists first; `None` when it lists none.
+    /// The latest completed `ci.yml` run on `branch`, preferring a qualifying
+    /// `success` run even when more than 10 newer runs failed; `None` when the
+    /// API reports no completed run at all.
     fn latest_run(&self, branch: &str) -> Result<Option<Run>, Error> {
-        let query = format!("branch={branch}&status=completed&per_page=10");
-        let (payload, _) =
-            self.json(&self.url(&format!("actions/workflows/ci.yml/runs?{query}")))?;
-        select_run(&payload, self.repo, branch)
+        let success_query = format!("branch={branch}&status=success&per_page=10");
+        let (success_payload, _) =
+            self.json(&self.url(&format!("actions/workflows/ci.yml/runs?{success_query}")))?;
+        if let Some(run) = select_run(&success_payload, self.repo, branch)? {
+            return Ok(Some(run));
+        }
+        let completed_query = format!("branch={branch}&status=completed&per_page=10");
+        let (completed_payload, _) =
+            self.json(&self.url(&format!("actions/workflows/ci.yml/runs?{completed_query}")))?;
+        select_run(&completed_payload, self.repo, branch)
     }
 
     /// `_fetch_json_with_headers`: a JSON object and the response headers.
