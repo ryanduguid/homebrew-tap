@@ -112,6 +112,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Install pinned toolchain
+        working-directory: tools/ci-tools
+        run: rustup toolchain install 1.100 --profile minimal
+      - name: Build CI tools
+        working-directory: tools/ci-tools
+        run: cargo build --locked --release --no-default-features
       - name: Build and test the formulae
         env:
           HOMEBREW_NO_ANALYTICS: "1"
@@ -150,7 +156,10 @@ jobs:
           for recipe in Formula/**/*.rb; do
             measure_formula "$(basename "$recipe" .rb)"
           done
-          brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/report.rb" "$RUNNER_TEMP/coverage-formulae.lcov"
+          "$GITHUB_WORKSPACE/tools/ci-tools/target/release/ci-tools" formula-coverage-report \
+            --formula-dir "$GITHUB_WORKSPACE/Formula" \
+            --lcov-dir "$(brew --cache)/tap-formula-coverage" \
+            --output "$RUNNER_TEMP/coverage-formulae.lcov"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: formula-coverage
