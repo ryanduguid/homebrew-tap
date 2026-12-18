@@ -80,18 +80,18 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #234 (`49915187923`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/49915187923) on `2026-12-16T21:58:32Z` (`main` at `7641ca1`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #280 (`50357657372`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50357657372) on `2026-12-18T18:11:30Z` (`main` at `d256413`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aus-accounting-mcp` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.1.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `ozzit` | 3.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `ozzit` | 3.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `release-policy` | 0.15.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.3.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `tax-radar-au` | 0.13.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `tax-radar-au` | 0.15.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 <!-- tested-in-ci:end -->
 
