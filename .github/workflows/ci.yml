@@ -265,6 +265,8 @@ jobs:
         with:
           persist-credentials: false
       - name: Install as the README says
+        env:
+          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
           export PATH="/home/linuxbrew/.linuxbrew/bin:/home/linuxbrew/.linuxbrew/sbin:$PATH"
@@ -273,7 +275,39 @@ jobs:
           # Tap this checkout so the install uses this commit's formula, but do not trust it.
           brew tap ryanduguid/tap "$GITHUB_WORKSPACE"
           brew tap-info --json=v1 ryanduguid/tap | jq -e '.[0].trusted == false'
-          brew install ryanduguid/tap/ozzit
+          install_flags=()
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            tmp_cfg="$(mktemp -d)"
+            trap 'rm -rf "${tmp_cfg:-}"' EXIT
+            XDG_CONFIG_HOME="$tmp_cfg" brew trust --formula ryanduguid/tap/ozzit >/dev/null
+            case "$(uname -m)" in
+              arm64|aarch64) bottle_key="arm64_linux" ;;
+              *) bottle_key="x86_64_linux" ;;
+            esac
+            b_url="$(XDG_CONFIG_HOME="$tmp_cfg" brew info --json=v2 ryanduguid/tap/ozzit | jq -r --arg key "$bottle_key" '(.formulae[0].bottle.stable.files // {}) | (.[$key] // .all).url // ""')"
+            rm -rf "$tmp_cfg"
+            if [ -n "$b_url" ]; then
+              case "$b_url" in
+                https://github.com/ryanduguid/homebrew-tap/releases/download/*) ;;
+                *)
+                  echo "Unexpected bottle URL: $b_url" >&2
+                  exit 1
+                  ;;
+              esac
+              rc=0
+              code="$(curl -sS -L --proto '=https' --proto-redir '=https' -r 0-0 -o /dev/null -w '%{http_code}' --retry 2 --retry-delay 1 --max-time 15 -- "$b_url")" || rc=$?
+              if [ "$rc" -ne 0 ]; then
+                echo "curl failed (exit $rc, HTTP ${code:-000}) probing bottle URL $b_url" >&2
+                exit "$rc"
+              elif [ "$code" = "404" ] || [ "$code" = "410" ]; then
+                install_flags+=(--build-from-source)
+              elif [ "$code" != "200" ] && [ "$code" != "206" ]; then
+                echo "Unexpected HTTP ${code:-000} probing bottle URL $b_url" >&2
+                exit 1
+              fi
+            fi
+          fi
+          brew install ${install_flags[@]+"${install_flags[@]}"} ryanduguid/tap/ozzit
           ozzit verify_workbook "$(brew --prefix)/share/ozzit/ozzit.xlsx"
 
   test-formulae:
