@@ -1,6 +1,14 @@
 # cargo llvm-cov writes absolute runner paths into the ci-tools report.
 fixes:
   - "/home/runner/work/homebrew-tap/homebrew-tap/::"
+# Docs-only paths mirror .github/workflows/coverage.yml so Codecov's
+# empty-upload confirms no executable source changed when formula builds skip.
+ignore:
+  - "^README\\.md$"
+  - "^CHANGELOG\\.md$"
+  - "^LICENSE$"
+  - "^llms\\.txt$"
+  - "^\\.github/assets/([A-Za-z0-9._-]+/)*[A-Za-z0-9._-]+\\.svg$"
 coverage:
   status:
     project:
