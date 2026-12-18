@@ -30,3 +30,15 @@ tempfile = "3"
 
 # Not a member of any parent workspace.
 [workspace]
+
+[[test]]
+name = "https"
+required-features = ["live"]
+
+[[test]]
+name = "live"
+required-features = ["live"]
+
+[[test]]
+name = "live_faults"
+required-features = ["live"]
