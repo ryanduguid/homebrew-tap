@@ -1,4 +1,5 @@
-//! Helpers the tap's workflows run, ported from the Python helpers that were in `.github/scripts`.
+//! Helpers the tap's workflows run, ported from the retired Python helpers in `.github/scripts`
+//! and the retired Ruby LCOV merger `.github/coverage/report.rb`.
 //!
 //! # Porting notes
 //!
@@ -49,6 +50,13 @@
 //!   with characters other than base64, padding and line breaks, or with
 //!   incorrect padding; and a request taking over 5 minutes in all.
 //!
+//! - `formula-coverage-report`, from `.github/coverage/report.rb`: skips
+//!   non-file `*.lcov` entries and dot-prefixed paths, avoids recursing into
+//!   symlinked directories, checks `DA:` integers against `u64` with saturating
+//!   addition (where Ruby used arbitrary-precision `Integer`), reports missing
+//!   `--formula-dir` as an I/O error, and prints a structured error instead of
+//!   Ruby's `KeyError` on an unknown `SF:` formula path.
+//!
 //! One output differs: a formula file name that is not UTF-8 appears in the
 //! `select-matrix` output with U+FFFD where Python wrote a `\udcXX` escape.
 //! Such a formula fails later in both versions (brew and the name check refuse
@@ -69,6 +77,7 @@
 
 pub mod bottles;
 pub mod bump;
+pub mod coverage;
 pub mod eval;
 pub mod formula;
 #[cfg(feature = "live")]
@@ -182,6 +191,11 @@ const TABLE_OPTS: Opts = &[
     ("--ignore-citation", Arg::Switch),
 ];
 const CITED_OPTS: Opts = &[("--readme", Arg::Required)];
+const COVERAGE_OPTS: Opts = &[
+    ("--formula-dir", Arg::Optional),
+    ("--lcov-dir", Arg::Required),
+    ("--output", Arg::Required),
+];
 #[cfg(feature = "live")]
 const LATEST_OPTS: Opts = &[("--repo", Arg::Required), ("--branch", Arg::Required)];
 
@@ -475,6 +489,18 @@ fn cited_run_id(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     print(out, &table::cited_run_id(&readme)?)
 }
 
+/// `.github/coverage/report.rb`: merge per-process formula LCOV shards.
+fn formula_coverage_report(values: &Values, _: &mut dyn Write) -> Result<(), Error> {
+    let formula_dir = values
+        .get("--formula-dir")
+        .map_or("Formula", String::as_str);
+    coverage::write_report(
+        Path::new(&py::path_str(formula_dir)),
+        Path::new(&py::path_str(&values["--lcov-dir"])),
+        Path::new(&py::path_str(&values["--output"])),
+    )
+}
+
 /// Run the command line `args` (program name excluded); help goes to `out`.
 pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
     let Some((command, rest)) = args.split_first() else {
@@ -489,6 +515,7 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
         "bump-formula" => (BUMP_FORMULA_OPTS, bump_formula),
         "ci-table" => (TABLE_OPTS, ci_table),
         "cited-run-id" => (CITED_OPTS, cited_run_id),
+        "formula-coverage-report" => (COVERAGE_OPTS, formula_coverage_report),
         #[cfg(feature = "live")]
         "latest-run-id" => (LATEST_OPTS, latest_run_id),
         help if HELP.contains(&help) => return help_text(out),
@@ -503,6 +530,6 @@ pub fn run(args: &[String], out: &mut dyn Write) -> Result<(), Error> {
 fn help_text(out: &mut dyn Write) -> Result<(), Error> {
     print(
         out,
-        "usage: ci-tools {verify-receipt,select-matrix,bottle-matrix,bump-manifest,select-release,bump-formula,ci-table,cited-run-id,latest-run-id} [--option [value] ...]",
+        "usage: ci-tools {verify-receipt,select-matrix,bottle-matrix,bump-manifest,select-release,bump-formula,ci-table,cited-run-id,formula-coverage-report,latest-run-id} [--option [value] ...]",
     )
 }
