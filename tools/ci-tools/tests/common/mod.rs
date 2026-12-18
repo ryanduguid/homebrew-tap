@@ -1,6 +1,7 @@
 //! Fixtures shared by the integration tests.
 #![allow(dead_code)]
 
+#[cfg(feature = "live")]
 pub mod live;
 
 use ci_tools::Error;

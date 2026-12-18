@@ -188,6 +188,8 @@ jobs:
         run: rustup toolchain install 1.100 --profile minimal --component rustfmt,clippy,llvm-tools
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo clippy --locked --no-default-features --all-targets -- -D warnings
+      - run: cargo test --locked --no-default-features
       - if: runner.os == 'macOS'
         run: cargo test --locked
       - if: runner.os == 'Linux'

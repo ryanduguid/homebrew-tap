@@ -453,6 +453,7 @@ fn command_line_modes() {
     assert!(failure(formula::load_dir(s(&root.join("run.json")))).starts_with("No formula files"));
 }
 
+#[cfg(feature = "live")]
 #[test]
 fn live_mode_refuses_bad_input_before_any_request() {
     let bad_repo = ["ci-table", "--repo", "bad repo!"].map(String::from);
@@ -476,6 +477,23 @@ fn live_mode_refuses_bad_input_before_any_request() {
             format!("--run-id must be an integer, not {id:?}")
         );
     }
+}
+
+#[cfg(not(feature = "live"))]
+#[test]
+fn offline_build_refuses_live_mode_and_checks_run_id_syntax() {
+    let live_table = ["ci-table", "--repo", "ryanduguid/homebrew-tap"].map(String::from);
+    assert_eq!(
+        failure(cli(&live_table).0),
+        "live mode needs the default `live` feature; pass --run-json and --jobs-json"
+    );
+    let latest = ["latest-run-id", "--repo", "a/b", "--branch", "main"].map(String::from);
+    assert_eq!(usage_error(cli(&latest).0), "unknown command latest-run-id");
+    let bad_id = ["ci-table", "--run-id", "5x"].map(String::from);
+    assert_eq!(
+        usage_error(cli(&bad_id).0),
+        "--run-id must be an integer, not \"5x\""
+    );
 }
 
 const ROWS: [&str; 2] = [
