@@ -6,10 +6,8 @@ use ci_tools::{Error, coverage};
 use common::run;
 use std::fs;
 
-#[test]
-fn merges_shards_recursively_in_sorted_order() {
-    let tmp = tempfile::tempdir().expect("tempdir");
-    let formula_dir = tmp.path().join("Formula");
+fn seed_formulae_and_shards(root: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let formula_dir = root.join("Formula");
     let nested = formula_dir.join("sub");
     fs::create_dir_all(&nested).expect("formula dirs");
     fs::write(formula_dir.join("alpha.rb"), "class Alpha < Formula; end\n").expect("alpha");
@@ -17,7 +15,7 @@ fn merges_shards_recursively_in_sorted_order() {
     fs::write(formula_dir.join(".hidden.rb"), "ignored dotfile\n").expect("dotfile");
     fs::write(formula_dir.join("README.txt"), "ignored\n").expect("ignored");
 
-    let lcov_dir = tmp.path().join("shards");
+    let lcov_dir = root.join("shards");
     fs::create_dir_all(&lcov_dir).expect("lcov dir");
     fs::write(lcov_dir.join("ignored.txt"), "not lcov\n").expect("ignored shard");
     fs::write(lcov_dir.join(".hidden.lcov"), "GARBAGE\n").expect("hidden shard");
@@ -40,7 +38,13 @@ fn merges_shards_recursively_in_sorted_order() {
         ),
     )
     .expect("shard 2");
+    (formula_dir, lcov_dir)
+}
 
+#[test]
+fn merges_shards_recursively_in_sorted_order() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let (formula_dir, lcov_dir) = seed_formulae_and_shards(tmp.path());
     let out_file = tmp.path().join("merged.lcov");
     let (res, stdout) = run(&[
         "formula-coverage-report",
