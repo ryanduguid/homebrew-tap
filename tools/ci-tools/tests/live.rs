@@ -163,8 +163,15 @@ fn bad_repositories_branches_and_run_ids_are_refused_before_any_request() {
     assert!(routes.seen.borrow().is_empty());
 }
 
-/// The runs URL the latest-run lookups request.
+/// The runs URL the latest-run lookups request first (successful runs).
 fn runs_url() -> String {
+    format!(
+        "{API}/repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&status=success&per_page=10"
+    )
+}
+
+/// The fallback runs URL queried when no successful run exists yet.
+fn completed_runs_url() -> String {
     format!(
         "{API}/repos/{REPO}/actions/workflows/ci.yml/runs?branch=main&status=completed&per_page=10"
     )
@@ -226,6 +233,10 @@ fn malformed_and_empty_run_lists() {
             &runs_url,
             ok(&json!({"total_count": 0, "workflow_runs": []})),
         )
+        .add(
+            &completed_runs_url(),
+            ok(&json!({"total_count": 0, "workflow_runs": []})),
+        )
         .add(&runs_url, reply(200, b"{\"workflow_runs\": {}}", &[]))
         .add(&runs_url, ok(&fork_only));
     assert_eq!(
@@ -260,9 +271,16 @@ fn main_run(id: u64) -> Value {
 
 #[test]
 fn the_latest_run_id_is_empty_only_when_the_api_reports_no_run() {
-    // A new repository: the caller falls back to a structure check.
+    // A new repository: both success and completed lists are empty, so the
+    // caller falls back to a structure check.
     let none = json!({"total_count": 0, "workflow_runs": []});
-    assert_eq!(latest_for(&none), Ok(String::new()));
+    let routes = Routes::default()
+        .add(&runs_url(), ok(&none))
+        .add(&completed_runs_url(), ok(&none));
+    assert_eq!(
+        latest_run_id(&routes, REPO, "main", None),
+        Ok(String::new())
+    );
 }
 
 #[test]
@@ -330,26 +348,63 @@ fn a_qualifying_success_run_wins_over_a_newer_failed_run() {
     });
     assert_eq!(latest_for(&with_success), Ok("9".to_owned()));
 
+    // Even after more than 10 consecutive failed runs, querying status=success
+    // first finds the latest qualifying success run without touching completed.
+    let success_only = json!({
+        "total_count": 1,
+        "workflow_runs": [main_run(9)],
+    });
+    let routes = Routes::default().add(&runs_url(), ok(&success_only));
+    assert_eq!(
+        latest_run_id(&routes, REPO, "main", None),
+        Ok("9".to_owned())
+    );
+    assert_eq!(routes.seen.borrow().len(), 1);
+
+    // When no successful run exists yet, fall back to status=completed.
+    let none = json!({"total_count": 0, "workflow_runs": []});
     let only_failed = json!({
         "total_count": 2,
         "workflow_runs": [failed_newest, failed_older],
     });
-    assert_eq!(latest_for(&only_failed), Ok("11".to_owned()));
+    let fallback_routes = Routes::default()
+        .add(&runs_url(), ok(&none))
+        .add(&completed_runs_url(), ok(&only_failed));
+    assert_eq!(
+        latest_run_id(&fallback_routes, REPO, "main", None),
+        Ok("11".to_owned())
+    );
+    assert_eq!(fallback_routes.seen.borrow().len(), 2);
+
+    // An error on the status=completed fallback propagates and fails closed.
+    let fallback_error = Routes::default()
+        .add(&runs_url(), ok(&none))
+        .add(&completed_runs_url(), reply(500, b"", &[]));
+    assert_eq!(
+        failure(latest_run_id(&fallback_error, REPO, "main", None)),
+        format!(
+            "GitHub API request failed (HTTP 500) for {}",
+            completed_runs_url()
+        )
+    );
 }
 
 #[test]
 fn the_command_prints_the_id_and_a_newline() {
-    let print = |reply: &Value| {
-        let routes = Routes::default().add(&runs_url(), ok(reply));
+    let print = |reply: &Value, completed: Option<&Value>| {
+        let mut routes = Routes::default().add(&runs_url(), ok(reply));
+        if let Some(fallback) = completed {
+            routes = routes.add(&completed_runs_url(), ok(fallback));
+        }
         let mut out = Vec::new();
         let result = print_latest_run_id(&routes, REPO, "main", None, &mut out);
         (result, String::from_utf8(out).expect("utf-8"))
     };
     let runs = json!({"total_count": 2, "workflow_runs": [main_run(8), main_run(7)]});
-    assert_eq!(print(&runs), (Ok(()), "8\n".to_owned()));
+    assert_eq!(print(&runs, None), (Ok(()), "8\n".to_owned()));
     let none = json!({"total_count": 0, "workflow_runs": []});
-    assert_eq!(print(&none), (Ok(()), "\n".to_owned()));
-    let (result, out) = print(&json!({}));
+    assert_eq!(print(&none, Some(&none)), (Ok(()), "\n".to_owned()));
+    let (result, out) = print(&json!({}), None);
     assert_eq!(failure(result), "The runs reply has no workflow_runs list");
     assert_eq!(out, "");
 }
