@@ -16,7 +16,7 @@ class AasbCorpus < Formula
 
   def install
     if OS.linux?
-      ENV["OPENSSL_DIR"] = Formula["openssl@4"].opt_prefix
+      ENV["OPENSSL_DIR"] = formula_opt_prefix("openssl@4")
       ENV["OPENSSL_NO_VENDOR"] = "1"
     end
     system "cargo", "install", *std_cargo_args
