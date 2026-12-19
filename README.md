@@ -81,10 +81,11 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #298 (`50500779106`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50500779106) on `2026-12-19T14:46:41Z` (`main` at `191235a`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #301 (`50508467802`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50508467802) on `2026-12-19T16:02:34Z` (`main` at `b00c43b`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
+| `aasb-corpus` | 0.2.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `aus-accounting-mcp` | 0.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.1.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
