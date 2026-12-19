@@ -497,7 +497,7 @@ fn offline_build_refuses_live_mode_and_checks_run_id_syntax() {
 }
 
 const ROWS: [&str; 2] = [
-    "| `alpha` | 1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe` (poured in CI) |",
+    "| `alpha` | 1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `x86_64_linux` (poured in CI) |",
     "| `beta` | 2.0 | Pass | Pass | Source only |",
 ];
 
@@ -513,7 +513,7 @@ fn check(text: &str) -> Vec<String> {
 }
 
 /// (text to replace once, replacement, expected errors) for `check`.
-const STRUCTURE_CASES: [(&str, &str, &[&str]); 15] = [
+const STRUCTURE_CASES: [(&str, &str, &[&str]); 17] = [
     (
         "<!-- tested-in-ci:end -->",
         "",
@@ -586,7 +586,24 @@ const STRUCTURE_CASES: [(&str, &str, &[&str]); 15] = [
     (
         "Source only",
         "Source <only>",
-        &["Unsafe characters in bottle in row: | `beta` | 2.0 | Pass | Pass | Source <only> |"],
+        &[
+            "Unsafe characters in bottle in row: | `beta` | 2.0 | Pass | Pass | Source <only> |",
+            "Bottle mismatch for beta: table has \"Source <only>\", formula declares no bottles",
+        ],
+    ),
+    (
+        "`arm64_tahoe`, `x86_64_linux` (poured in CI)",
+        "`arm64_tahoe` (poured in CI)",
+        &[
+            "Bottle mismatch for alpha: table has \"`arm64_tahoe` (poured in CI)\", formula declares `arm64_tahoe`, `x86_64_linux`",
+        ],
+    ),
+    (
+        "| Source only |",
+        "| `arm64_tahoe` (poured in CI) |",
+        &[
+            "Bottle mismatch for beta: table has \"`arm64_tahoe` (poured in CI)\", formula declares no bottles",
+        ],
     ),
     (
         "| 2.0 |",
