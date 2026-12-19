@@ -37,6 +37,7 @@ fn loads_real_repository_formulas() {
     assert_eq!(
         names,
         [
+            "aasb-corpus",
             "aus-accounting-mcp",
             "australian-tax-calculators",
             "monthly-close-control-plane",

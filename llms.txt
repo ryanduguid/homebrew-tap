@@ -16,6 +16,7 @@
 - `monthly-close-control-plane`: offline monthly close controls and review evidence CLI (executable `close-control`).
 - `release-policy`: release and review policy validation and workflow initialisation CLI.
 - `tax-radar-au`: Commonwealth tax legislation corpus builder (`fadden`) and provenance-first change-review queue (`tax-radar-au`) CLIs.
+- `aasb-corpus`: offline CLI and SQLite FTS5 index for local Australian Accounting Standards (AASB) PDFs, with source hashes.
 
 The tap does not hold the tools' source. Each formula installs an upstream release and carries that release's licence.
 
