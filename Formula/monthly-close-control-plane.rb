@@ -1,16 +1,9 @@
 class MonthlyCloseControlPlane < Formula
   desc "Offline monthly close controls and review evidence CLI (close-control)"
   homepage "https://duguid.com.au/tools/monthly-close-controls/"
-  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/monthly-close-control-plane/v1.6.1/monthly-close-control-plane-1.6.1.tar.gz"
-  sha256 "06da25b54d65271ecced4f09e219873d63b74afaef6547e5014ce42d65b8e644"
+  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/monthly-close-control-plane/v1.7.0/monthly-close-control-plane-1.7.0.tar.gz"
+  sha256 "3dc7ed0ad5967b1e78276d33aa2cfa3018cf3b71e35d3ee7bbce32de790ce672"
   license "AGPL-3.0-or-later"
-
-  bottle do
-    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-monthly-close-control-plane-1.6.1"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "476f7d46c1e67ae2879d82befd21ee70722ce07db13bb0b15f9d545afcdc3d5b"
-    sha256 cellar: :any,                 arm64_linux:  "4100b106c3c67d0845b5ce03cdd391dbff65c3714d9166887f6716e60a852c04"
-    sha256 cellar: :any,                 x86_64_linux: "10d42115b3ce8403178adabe68a4d32d4ddbd47b382d9f01c1ac3fb3c85d75e3"
-  end
 
   depends_on "rust" => :build
 
