@@ -9,6 +9,8 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 - Updated `ozzit` to 3.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 - Updated `monthly-close-control-plane` to 1.7.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 - Refreshed the 'Tested in CI' table in the README, and extended its check to compare each row's bottle cell with the formula's bottle block.
+- Updated `australian-tax-calculators` to 2.2.0. It builds from source until bottles for this version are available.
+- Updated `aus-accounting-mcp` to 0.16.0, paired with `australian-tax-calculators` 2.2.0. It builds from source until bottles for this version are available.
 
 ## 2026-12-17
 
