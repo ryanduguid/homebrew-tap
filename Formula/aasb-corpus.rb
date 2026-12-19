@@ -10,10 +10,15 @@ class AasbCorpus < Formula
   depends_on "rust" => :build
 
   on_linux do
-    depends_on "perl" => :build
+    depends_on "pkgconf" => :build
+    depends_on "openssl@4"
   end
 
   def install
+    if OS.linux?
+      ENV["OPENSSL_DIR"] = Formula["openssl@4"].opt_prefix
+      ENV["OPENSSL_NO_VENDOR"] = "1"
+    end
     system "cargo", "install", *std_cargo_args
     doc.install "README.md", "NOTICE", "LICENSE"
   end
