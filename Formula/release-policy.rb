@@ -5,6 +5,13 @@ class ReleasePolicy < Formula
   sha256 "cb3163eda4d4340be25bd6018e06bbb5dc8882ae1221848b7061d07b624da197"
   license "Apache-2.0"
 
+  bottle do
+    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-release-policy-0.16.0"
+    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "21f4ed142befd7c2e4449c1975c4d2e2d052394957fc8e19a55df2aaa691a5ff"
+    sha256 cellar: :any,                 arm64_linux:  "ef31f1a6f58155967b605f76fcc3a7f5ab0b2f32d5f0368cf654ce49f4633d1e"
+    sha256 cellar: :any,                 x86_64_linux: "a5e4a7a15d7399ce9efd5c2964c4384a051072303a4f637cfe643bba84d1a5ab"
+  end
+
   depends_on "rust" => :build
 
   def install
