@@ -7,6 +7,7 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 - Updated `release-policy` to 0.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 - Added `aasb-corpus` 0.2.1 and its prebuilt bottles on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 - Updated `ozzit` to 3.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
+- Updated `monthly-close-control-plane` to 1.7.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
 - Refreshed the 'Tested in CI' table in the README, and extended its check to compare each row's bottle cell with the formula's bottle block.
 
 ## 2026-12-17
