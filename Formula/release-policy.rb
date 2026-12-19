@@ -1,16 +1,9 @@
 class ReleasePolicy < Formula
   desc "Release and review policy validation and workflow init CLI"
   homepage "https://github.com/ryanduguid/release-policy"
-  url "https://github.com/ryanduguid/release-policy/releases/download/v0.15.2/release-policy-0.15.2.tar.gz"
-  sha256 "b7d731193a05e654c3a99ba6e9d266d2f4b2e7017a05072c421f0f84fe108578"
+  url "https://github.com/ryanduguid/release-policy/releases/download/v0.16.0/release-policy-0.16.0.tar.gz"
+  sha256 "cb3163eda4d4340be25bd6018e06bbb5dc8882ae1221848b7061d07b624da197"
   license "Apache-2.0"
-
-  bottle do
-    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-release-policy-0.15.2"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "2d2e689f223fd3c1a7f5877129356005a094627930b6de56d1a8b68fd105ffbf"
-    sha256 cellar: :any,                 arm64_linux:  "0b947da0036b06349de749d301d1bf3c7476c42870e662013d144dc244533c9b"
-    sha256 cellar: :any,                 x86_64_linux: "b29bde96303075f109492f61980f8f82318629d98d0dee0f30a35a72cd1ebb17"
-  end
 
   depends_on "rust" => :build
 
