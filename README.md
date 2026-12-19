@@ -63,6 +63,7 @@ brew verify ryanduguid/tap/ozzit
 | `monthly-close-control-plane` | `close-control` | Offline monthly close controls and review evidence CLI | [ryanduguid/accounting-review-pipeline](https://github.com/ryanduguid/accounting-review-pipeline/tree/main/packages/monthly-close-control-plane) |
 | `release-policy` | `release-policy` | Release and review policy validation and workflow initialisation CLI | [ryanduguid/release-policy](https://github.com/ryanduguid/release-policy) |
 | `tax-radar-au` | `tax-radar-au`, `fadden` | Provenance-first Commonwealth tax legislation corpus builder (`fadden`) and change-review queue (`tax-radar-au`), with a fabricated sample Act under `$(brew --prefix)/share/tax-radar-au` | [ryanduguid/PaulGoodman](https://github.com/ryanduguid/PaulGoodman) |
+| `aasb-corpus` | `aasb-corpus` | Offline CLI and SQLite FTS5 index for local Australian Accounting Standards (AASB) PDFs, with source hashes | [ryanduguid/aasb-corpus](https://github.com/ryanduguid/aasb-corpus) |
 
 ## Maintenance
 
@@ -80,7 +81,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #287 (`50366092236`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50366092236) on `2026-12-18T18:57:41Z` (`main` at `b341c36`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #290 (`50491105153`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50491105153) on `2026-12-19T13:07:30Z` (`main` at `18ac086`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -88,7 +89,7 @@ Last verified against [`Test Homebrew formulae` run #287 (`50366092236`)](https:
 | `australian-tax-calculators` | 2.1.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 1.6.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `ozzit` | 3.15.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.15.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
+| `release-policy` | 0.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.3.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `tax-radar-au` | 0.15.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
