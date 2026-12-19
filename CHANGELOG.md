@@ -2,6 +2,13 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release. The tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Formula version tags use `<formula>-<version>` on the commit that sets the version.
 
+## 2026-12-19
+
+- Updated `release-policy` to 0.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
+- Added `aasb-corpus` 0.2.1 and its prebuilt bottles on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
+- Updated `ozzit` to 3.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
+- Refreshed the 'Tested in CI' table in the README, and extended its check to compare each row's bottle cell with the formula's bottle block.
+
 ## 2026-12-17
 
 - Updated `aus-accounting-mcp` to 0.15.1 with `australian-tax-calculators` 2.1.3 and refreshed 6 Python resources. The calculators build from source until matching bottles are available.
