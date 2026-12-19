@@ -40,6 +40,16 @@ fn summarise(ubuntu: &str, macos: &str) -> String {
     }
 }
 
+/// The formula's bottle tags as the table lists them.
+fn bottle_tags(formula: &Formula) -> String {
+    let tags: Vec<String> = formula
+        .bottles
+        .iter()
+        .map(|tag| format!("`{tag}`"))
+        .collect();
+    tags.join(", ")
+}
+
 /// `_format_bottle_cell`.
 fn bottle_cell(formula: &Formula, ubuntu: &Outcome, macos: &Outcome) -> String {
     if formula.bottles.is_empty() {
@@ -49,12 +59,7 @@ fn bottle_cell(formula: &Formula, ubuntu: &Outcome, macos: &Outcome) -> String {
             "None".into()
         };
     }
-    let tags: Vec<String> = formula
-        .bottles
-        .iter()
-        .map(|tag| format!("`{tag}`"))
-        .collect();
-    let tags = tags.join(", ");
+    let tags = bottle_tags(formula);
     match (ubuntu.bottle, macos.bottle) {
         ("poured", "poured") => format!("{tags} (poured in CI)"),
         ("unverified", "unverified") => format!("{tags} (unverified in legacy log)"),
@@ -259,13 +264,28 @@ fn table_names(
         if let Err(Error::Failed(message) | Error::Usage(message)) = checked {
             errors.push(format!("{message} in row: {line}"));
         }
-        if let Some(formula) = by_name.get(name)
-            && cells[1] != formula.version
-        {
-            errors.push(format!(
-                "Version mismatch for {name}: table has {:?}, formula has {:?}",
-                cells[1], formula.version
-            ));
+        if let Some(formula) = by_name.get(name) {
+            if cells[1] != formula.version {
+                errors.push(format!(
+                    "Version mismatch for {name}: table has {:?}, formula has {:?}",
+                    cells[1], formula.version
+                ));
+            }
+            let tags = bottle_tags(formula);
+            let matches = if tags.is_empty() {
+                matches!(cells[4], "Source only" | "None")
+            } else {
+                cells[4]
+                    .strip_prefix(&tags)
+                    .is_some_and(|rest| rest.starts_with(" ("))
+            };
+            if !matches {
+                let declared = if tags.is_empty() { "no bottles" } else { &tags };
+                errors.push(format!(
+                    "Bottle mismatch for {name}: table has {:?}, formula declares {declared}",
+                    cells[4]
+                ));
+            }
         }
         seen.push(name.to_owned());
     }
