@@ -165,7 +165,7 @@ pub fn bump_formula_file(
     Ok(entry)
 }
 
-/// Dry-run validation of all 8 manifest entries against `Formula/*.rb` in `formula_dir`.
+/// Dry-run validation of all manifest entries against `Formula/*.rb` in `formula_dir`.
 pub fn validate_manifest_dir(formula_dir: &Path) -> Result<Vec<ManifestEntry>, Error> {
     let mut validated = Vec::with_capacity(MANIFEST.len());
     for entry in MANIFEST {
