@@ -3,8 +3,8 @@ class AusAccountingMcp < Formula
 
   desc "Local MCP server for Australian accounting reviews and tax worksheets"
   homepage "https://duguid.com.au/tools/australian-tax-ai-agents/"
-  url "https://files.pythonhosted.org/packages/1a/9f/c5a6e6a2444b8c330346599a55e78b9a11b7be8352f1b77f0a4af03d8019/aus_accounting_mcp-0.16.0.tar.gz"
-  sha256 "a729368a6e8c81e6a2b45b504daf423b9b4212dec3568108be7d9e65b9496025"
+  url "https://files.pythonhosted.org/packages/f3/52/1a2613f621b8d841715270934d0399e496c3c82da24ba4055b3988de9ad4/aus_accounting_mcp-0.17.0.tar.gz"
+  sha256 "99ef48023c86a21f92463d16618aa3da4875882390dfc60a702a034edbed13b1"
   license "AGPL-3.0-or-later"
 
   depends_on "australian-tax-calculators" => :build
