@@ -36,10 +36,12 @@ brew install ozzit
 
 This tap distinguishes between **attested bottles** and **source-only formulae**:
 
-- **Attested bottles** (prebuilt binaries such as `ozzit`): Homebrew verifies the bottle's GitHub build provenance attestation through the GitHub CLI (`gh`), which requires GitHub CLI authentication. Set `HOMEBREW_VERIFY_ATTESTATIONS=1` to verify during installation, or run `brew verify` afterwards:
+- **Attested bottles** (prebuilt binaries such as `ozzit`): Homebrew verifies the bottle's GitHub build provenance attestation through the GitHub CLI (`gh`), which requires GitHub CLI authentication. Check your active identity first with `gh auth status`; run `gh auth login` only if it reports you are not logged in to `github.com` or need a different account. Set `HOMEBREW_VERIFY_ATTESTATIONS=1` to verify during installation, or run `brew verify` afterwards:
 
 ```sh
 brew install gh
+gh auth status
+# Run only if gh auth status reports you are not logged in to github.com:
 gh auth login
 
 HOMEBREW_VERIFY_ATTESTATIONS=1 \
