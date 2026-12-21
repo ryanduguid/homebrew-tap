@@ -16,8 +16,8 @@ pub struct ManifestEntry {
     pub coupled: bool,
 }
 
-/// Deterministic ordered manifest covering all 8 Rust CLI formulae (excludes `aus-accounting-mcp`).
-pub const MANIFEST: [ManifestEntry; 8] = [
+/// Deterministic ordered manifest covering the Rust CLI formulae (excludes `aus-accounting-mcp`).
+pub const MANIFEST: [ManifestEntry; 9] = [
     ManifestEntry {
         formula: "australian-tax-calculators",
         repo: "ryanduguid/australian-accounting",
@@ -26,6 +26,15 @@ pub const MANIFEST: [ManifestEntry; 8] = [
         generated_archive: false,
         requires_version: false,
         coupled: true,
+    },
+    ManifestEntry {
+        formula: "aasb-corpus",
+        repo: "ryanduguid/aasb-corpus",
+        tag_prefix: "v",
+        asset_template: "aasb-corpus-{version}.tar.gz",
+        generated_archive: false,
+        requires_version: false,
+        coupled: false,
     },
     ManifestEntry {
         formula: "monthly-close-control-plane",

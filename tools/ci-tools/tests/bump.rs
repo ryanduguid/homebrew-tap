@@ -27,9 +27,9 @@ fn atc_formula_text() -> String {
 }
 
 #[test]
-fn dry_run_validates_all_eight_rust_formula_mappings() {
-    let entries = bump::validate_manifest_dir(&repo_formula_dir()).expect("all 8 valid");
-    assert_eq!(entries.len(), 8);
+fn dry_run_validates_all_rust_formula_mappings() {
+    let entries = bump::validate_manifest_dir(&repo_formula_dir()).expect("all mappings valid");
+    assert_eq!(entries.len(), 9);
     assert!(
         entries
             .iter()
@@ -44,7 +44,8 @@ fn dry_run_validates_all_eight_rust_formula_mappings() {
 
     let (res, stdout) = run(&["bump-manifest", "--check-dir", s(&repo_formula_dir())]);
     assert_eq!(res, Ok(()));
-    assert_eq!(stdout.lines().count(), 8);
+    assert_eq!(stdout.lines().count(), 9);
+    assert!(stdout.contains("aasb-corpus\tryanduguid/aasb-corpus\tv\tfalse\tfalse"));
     assert!(stdout.contains("australian-tax-calculators\tryanduguid/australian-accounting\taustralian-tax-calculators/v\tfalse\ttrue"));
     assert!(stdout.contains("ozzit\tryanduguid/Ozzit\tv\ttrue\tfalse"));
 
