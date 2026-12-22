@@ -3,8 +3,8 @@ require "digest"
 class AasbCorpus < Formula
   desc "Offline SQLite FTS5 index CLI for local AASB standards PDFs"
   homepage "https://github.com/ryanduguid/aasb-corpus"
-  url "https://github.com/ryanduguid/aasb-corpus/releases/download/v0.3.0/aasb-corpus-0.3.0.tar.gz"
-  sha256 "c0d09e49c785605b7d7f5f5e797a3a97c107691b7af4c7c2e7c02d16efb03199"
+  url "https://github.com/ryanduguid/aasb-corpus/releases/download/v0.4.0/aasb-corpus-0.4.0.tar.gz"
+  sha256 "a0ad623902f640e4a0ef62ce29ce432c532f07ecde8e0e77e5bcd7e2bf37fcde"
   license "Apache-2.0"
 
   depends_on "rust" => :build
