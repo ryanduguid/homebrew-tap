@@ -1,16 +1,9 @@
 class TheExchequerTally < Formula
   desc "Corporate tax, franking ledger and Division 203 review CLI"
   homepage "https://duguid.com.au/tools/company-tax-franking/"
-  url "https://github.com/ryanduguid/australian-accounting/releases/download/the-exchequer-tally/v1.0.0/the-exchequer-tally-1.0.0.tar.gz"
-  sha256 "b99995c3da5a48ac0b482d5ee4eff3aa089ccccf287a8435e060278e711b28a1"
+  url "https://github.com/ryanduguid/australian-accounting/releases/download/the-exchequer-tally/v1.0.2/the-exchequer-tally-1.0.2.tar.gz"
+  sha256 "6be7cda3b198a91ff5041db39d9d779246bdc02873b052333d6b28a447deaf46"
   license "AGPL-3.0-or-later"
-
-  bottle do
-    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-the-exchequer-tally-1.0.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "c476209f2877dcf8c3b9f8b6eb12478704048a5a60dd3a07708056a2bdf241d6"
-    sha256 cellar: :any,                 arm64_linux:  "4ef6843d48d5a37ba2c15fc6afb7fc952c50d0b14573be81bd34ffc62b45bc76"
-    sha256 cellar: :any,                 x86_64_linux: "9dbcda5323981b4ab5d9bff40dbe011299e347cc49b0f20d0ddf14e782b6dd2a"
-  end
 
   depends_on "rust" => :build
 
