@@ -2,6 +2,12 @@
 
 All notable formula and bottle changes to this tap, newest first, in the style of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Formula versions follow the upstream release. The tap itself carries no version number. Prebuilt bottles are published as GitHub releases named `bottles-<formula>-<version>`. Formula version tags use `<formula>-<version>` on the commit that sets the version.
 
+## 2026-12-24
+
+- Updated `australian-tax-calculators` to 2.3.5, `monthly-close-control-plane` to 1.9.0 and `aasb-corpus` to 0.4.4.
+- Updated `solomons-sword` to 1.1.2 and `the-exchequer-tally` to 1.0.3. They build from source until bottles for these versions are available.
+- Refreshed the 'Tested in CI' table in the README.
+
 ## 2026-12-19
 
 - Updated `release-policy` to 0.16.0 and added prebuilt bottles for it on `arm64_tahoe`, `arm64_linux` and `x86_64_linux`.
