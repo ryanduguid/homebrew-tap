@@ -1,16 +1,9 @@
 class SolomonsSword < Formula
   desc "Deterministic Division 6 trust allocation, s 100A and s 99B review CLI"
   homepage "https://duguid.com.au/tools/trust-distributions/"
-  url "https://github.com/ryanduguid/australian-accounting/releases/download/solomons-sword/v1.0.0/solomons-sword-1.0.0.tar.gz"
-  sha256 "498429463db5cac6bd05dfdfba5a6952937b2bc7fc1bb1a8a46147c57a8c1bd9"
+  url "https://github.com/ryanduguid/australian-accounting/releases/download/solomons-sword/v1.1.2/solomons-sword-1.1.2.tar.gz"
+  sha256 "6d65c3963545fd88c0de43d980857eeef0a204c017095089e9189009eb66c362"
   license "AGPL-3.0-or-later"
-
-  bottle do
-    root_url "https://github.com/ryanduguid/homebrew-tap/releases/download/bottles-solomons-sword-1.0.0"
-    sha256 cellar: :any_skip_relocation, arm64_tahoe:  "a037e9e0383c18c945579bd22f5e50a547ce3db80f3c90957aea14cfd1daa2a8"
-    sha256 cellar: :any,                 arm64_linux:  "fa6cfe139cccacdfb09df3f90c0636d64d2d3ff52833331d73bbf48b7916993d"
-    sha256 cellar: :any,                 x86_64_linux: "7ff01a44ed83c6975a4528dfc2822f21b78c712f87296786e15aac8ce469720f"
-  end
 
   depends_on "rust" => :build
 

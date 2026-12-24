@@ -83,17 +83,17 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #370 (`50995076208`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/50995076208) on `2026-12-22T06:56:20Z` (`main` at `5430e48`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #384 (`51313271065`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51313271065) on `2026-12-23T10:47:53Z` (`main` at `7d0b6cc`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aasb-corpus` | 0.4.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `aus-accounting-mcp` | 0.17.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `australian-tax-calculators` | 2.3.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `monthly-close-control-plane` | 1.8.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `aus-accounting-mcp` | 0.17.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 2.3.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `monthly-close-control-plane` | 1.8.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.19.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `review-ready-gate` | 1.4.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `review-ready-gate` | 1.4.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `tax-radar-au` | 0.16.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `the-exchequer-tally` | 1.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
