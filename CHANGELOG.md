@@ -4,7 +4,7 @@ All notable formula and bottle changes to this tap, newest first, in the style o
 
 ## 2026-12-24
 
-- Updated `australian-tax-calculators` to 2.3.5, `monthly-close-control-plane` to 1.9.0 and `aasb-corpus` to 0.4.4.
+- Updated `australian-tax-calculators` to 2.3.6, `monthly-close-control-plane` to 1.9.0 and `aasb-corpus` to 0.4.4.
 - Updated `solomons-sword` to 1.1.2 and `the-exchequer-tally` to 1.0.3. They build from source until bottles for these versions are available.
 - Refreshed the 'Tested in CI' table in the README.
 
