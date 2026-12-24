@@ -1,8 +1,8 @@
 class ReviewReadyGate < Formula
   desc "Offline workpaper completeness and tie-out controls CLI (review-ready)"
   homepage "https://github.com/ryanduguid/accounting-review-pipeline/tree/main/packages/review-ready-gate"
-  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/review-ready-gate/v1.4.1/review-ready-gate-1.4.1.tar.gz"
-  sha256 "357d3be1dc17478cb9c5c35d86bc87737d13fd040da38ea6d917e8ab3f09faef"
+  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/review-ready-gate/v1.4.2/review-ready-gate-1.4.2.tar.gz"
+  sha256 "c9f774da1fe93370908f11e42cf44351882727b38dbceaa2e5ee2ee7f5094774"
   license "AGPL-3.0-or-later"
 
   depends_on "rust" => :build
