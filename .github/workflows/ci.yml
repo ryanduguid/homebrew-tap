@@ -32,11 +32,22 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Install pinned toolchain
+        working-directory: tools/ci-tools
+        run: rustup toolchain install 1.100 --profile minimal
+
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: "1.100"
+        with:
+          workspaces: tools/ci-tools
+          shared-key: ci-tools-full
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       - name: Build CI tools
         working-directory: tools/ci-tools
-        run: |
-          rustup toolchain install 1.100 --profile minimal
-          cargo build --locked --release
+        run: cargo build --locked --release
 
       - name: Select formula matrix
         id: select
@@ -115,11 +126,23 @@ jobs:
 
       # Before Homebrew joins PATH, so the pinned rustup toolchain builds it. These jobs
       # run only verify-receipt, so they build without the live mode's HTTPS client.
+      - name: Install pinned toolchain
+        working-directory: tools/ci-tools
+        run: rustup toolchain install 1.100 --profile minimal
+
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: "1.100"
+        with:
+          workspaces: tools/ci-tools
+          shared-key: ci-tools-nodf
+          # Save once per OS on main rather than racing across every formula job.
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.formula == 'ozzit' }}
+
       - name: Build CI tools
         working-directory: tools/ci-tools
-        run: |
-          rustup toolchain install 1.100 --profile minimal
-          cargo build --locked --release --no-default-features
+        run: cargo build --locked --release --no-default-features
 
       - name: Configure Homebrew on Linux
         if: runner.os == 'Linux'

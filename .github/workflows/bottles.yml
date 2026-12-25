@@ -40,11 +40,22 @@ jobs:
           ref: ${{ github.sha }}
           persist-credentials: false
 
+      - name: Install pinned toolchain
+        working-directory: tools/ci-tools
+        run: rustup toolchain install 1.100 --profile minimal
+
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: "1.100"
+        with:
+          workspaces: tools/ci-tools
+          shared-key: ci-tools-nodf
+          save-if: false
+
       - name: Build CI tools
         working-directory: tools/ci-tools
-        run: |
-          rustup toolchain install 1.100 --profile minimal
-          cargo build --locked --release --no-default-features
+        run: cargo build --locked --release --no-default-features
 
       - name: Validate input and compute build matrix
         id: set-matrix
