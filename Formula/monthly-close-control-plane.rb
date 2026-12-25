@@ -1,8 +1,8 @@
 class MonthlyCloseControlPlane < Formula
   desc "Offline monthly close controls and review evidence CLI (close-control)"
   homepage "https://duguid.com.au/tools/monthly-close-controls/"
-  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/monthly-close-control-plane/v2.0.0/monthly-close-control-plane-2.0.0.tar.gz"
-  sha256 "f0648888095d71443d6090e501c9523fdc42d2ca99fe72ec8dce290c55648c26"
+  url "https://github.com/ryanduguid/accounting-review-pipeline/releases/download/monthly-close-control-plane/v2.1.0/monthly-close-control-plane-2.1.0.tar.gz"
+  sha256 "0450324443a00cd1d208f0879edafe48fec32623dca8354327af15f6a61c9341"
   license "AGPL-3.0-or-later"
 
   depends_on "rust" => :build
