@@ -144,29 +144,41 @@ jobs:
             exit 0
           fi
 
-          checksum_note="operator-supplied and SHA-256 format-checked (URL validated against formula manifest)"
+          meta="$(tools/ci-tools/target/release/ci-tools bump-formula \
+            --formula "$formula" \
+            --formula-file "Formula/${formula}.rb" \
+            --version "$version" \
+            --url "$url" \
+            --sha256 "$sha256")"
+          IFS=$'\t' read -r _ repo coupled <<< "$meta"
+
           if [ "$formula" = "ozzit" ]; then
             tag="v${version}"
-            rel_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/releases/tags/${tag}")"
-            if [ "$(jq -r '.immutable // false' <<< "$rel_json")" != "true" ]; then
-              echo "ozzit: release '${tag}' must be immutable." >&2
-              exit 1
-            fi
-            ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/git/ref/tags/${tag}")"
-            tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
-            tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
-            if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "ozzit: release tag '${tag}' is not an annotated tag." >&2
-              exit 1
-            fi
-            tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/ryanduguid/Ozzit/git/tags/${tag_sha}")"
-            verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
-            obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
-            commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
-            if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "ozzit: annotated tag '${tag}' failed GitHub signature or commit verification." >&2
-              exit 1
-            fi
+          else
+            tag="${url#https://github.com/${repo}/releases/download/}"
+            tag="${tag%/*}"
+          fi
+          rel_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/releases/tags/${tag}")"
+          if [ "$(jq -r '.immutable // false' <<< "$rel_json")" != "true" ]; then
+            echo "${formula}: release '${tag}' must be immutable." >&2
+            exit 1
+          fi
+          ref_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/ref/tags/${tag}")"
+          tag_type="$(jq -r '.object.type // ""' <<< "$ref_json")"
+          tag_sha="$(jq -r '.object.sha // ""' <<< "$ref_json")"
+          if [ "$tag_type" != "tag" ] || ! [[ "$tag_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "${formula}: release tag '${tag}' is not an annotated tag." >&2
+            exit 1
+          fi
+          tag_obj="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/git/tags/${tag_sha}")"
+          verified="$(jq -r '.verification.verified // false' <<< "$tag_obj")"
+          obj_type="$(jq -r '.object.type // ""' <<< "$tag_obj")"
+          commit_sha="$(jq -r '.object.sha // ""' <<< "$tag_obj")"
+          if [ "$verified" != "true" ] || [ "$obj_type" != "commit" ] || ! [[ "$commit_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "${formula}: annotated tag '${tag}' failed GitHub signature or commit verification." >&2
+            exit 1
+          fi
+          if [ "$formula" = "ozzit" ]; then
             expected_url="https://github.com/ryanduguid/Ozzit/archive/${commit_sha}.tar.gz"
             if [ "$url" != "$expected_url" ]; then
               echo "ozzit: url '${url}' does not match verified commit archive '${expected_url}'." >&2
@@ -181,15 +193,9 @@ jobs:
               exit 1
             fi
             checksum_note="verified against downloaded commit-pinned archive (immutable release, GitHub-verified annotated tag ${tag_sha})"
+          else
+            checksum_note="operator-supplied and SHA-256 format-checked (URL validated against formula manifest; immutable release, GitHub-verified annotated tag ${tag_sha})"
           fi
-
-          meta="$(tools/ci-tools/target/release/ci-tools bump-formula \
-            --formula "$formula" \
-            --formula-file "Formula/${formula}.rb" \
-            --version "$version" \
-            --url "$url" \
-            --sha256 "$sha256")"
-          IFS=$'\t' read -r _ repo coupled <<< "$meta"
 
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -419,21 +425,21 @@ jobs:
               return 1
             fi
 
-            local tag_signature="n/a"
+            local verified_pair tag_sha commit_sha
+            verified_pair="$(verify_signed_annotated_tag "$repo" "$tag")" || return 1
+            [ -n "$verified_pair" ] || return 1
+            IFS=$'\t' read -r tag_sha commit_sha <<< "$verified_pair"
+            [ -n "$commit_sha" ] || return 1
+
+            local tag_signature="verified (${tag_sha})"
             local commit_pinned="no"
             if [ "$generated_archive" = "true" ]; then
-              local verified_pair tag_sha commit_sha
-              verified_pair="$(verify_signed_annotated_tag "$repo" "$tag")" || return 1
-              [ -n "$verified_pair" ] || return 1
-              IFS=$'\t' read -r tag_sha commit_sha <<< "$verified_pair"
-              [ -n "$commit_sha" ] || return 1
               url="https://github.com/${repo}/archive/${commit_sha}.tar.gz"
               download_allowlisted_archive "$url" "$archive_file" || return 1
               sha256="$(sha256sum "$archive_file" | awk '{print $1}')" || return 1
               rm -f "$archive_file"
               asset_name="${commit_sha}.tar.gz"
               digest_source="downloaded commit-pinned archive sha256 (immutable release)"
-              tag_signature="verified (${tag_sha})"
               commit_pinned="yes (${commit_sha})"
             fi
 

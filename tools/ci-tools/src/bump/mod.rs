@@ -226,7 +226,7 @@ fn find_latest_stable(
 fn require_immutable(entry: ManifestEntry, tag: &str, release: &Value) -> Result<(), Error> {
     if release.get("immutable").and_then(Value::as_bool) != Some(true) {
         return Err(Error::Failed(format!(
-            "{}: release {tag} must be immutable for generated archive handling",
+            "{}: release {tag} must be immutable",
             entry.formula
         )));
     }
@@ -239,8 +239,8 @@ fn same_version_decision(
     matched: (SemVer, String, &Value),
 ) -> Result<ReleaseDecision, Error> {
     let (best_ver, best_tag, best_release) = matched;
+    require_immutable(entry, &best_tag, best_release)?;
     if entry.generated_archive {
-        require_immutable(entry, &best_tag, best_release)?;
         return Ok(ReleaseDecision::VerifySameVersionArchive {
             entry,
             version: best_ver,
@@ -263,8 +263,8 @@ fn build_update_decision(
     tag: String,
     release: &Value,
 ) -> Result<ReleaseDecision, Error> {
+    require_immutable(entry, &tag, release)?;
     if entry.generated_archive {
-        require_immutable(entry, &tag, release)?;
         return Ok(ReleaseDecision::UpdateGeneratedArchive {
             entry,
             version,
