@@ -192,7 +192,7 @@ fn select_release_filters_monorepo_tags_and_picks_newest_stable() {
             {{"tag_name": "australian-tax-calculators/v2.2.0-rc.1", "draft": false, "prerelease": false, "assets": []}},
             {{"draft": false, "prerelease": false, "assets": []}},
             {{"tag_name": "australian-tax-calculators/v1.9.0", "draft": false, "prerelease": false, "assets": []}},
-            {{"tag_name": "australian-tax-calculators/v2.1.0", "draft": false, "prerelease": false, "assets": [{{"name": "australian-tax-calculators-2.1.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.1.0/australian-tax-calculators-2.1.0.tar.gz", "digest": "sha256:{SHA_B}"}}]}},
+            {{"tag_name": "australian-tax-calculators/v2.1.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{{"name": "australian-tax-calculators-2.1.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.1.0/australian-tax-calculators-2.1.0.tar.gz", "digest": "sha256:{SHA_B}"}}]}},
             {{"tag_name": "australian-tax-calculators/v1.8.0", "draft": false, "prerelease": false, "assets": []}}
         ]"#
     );
@@ -226,7 +226,7 @@ fn select_release_filters_monorepo_tags_and_picks_newest_stable() {
 fn select_release_enforces_same_version_integrity_and_no_downgrade() {
     let formula_text = atc_formula_text();
     let same_ok = format!(
-        r#"[{{"tag_name": "australian-tax-calculators/v2.0.0", "draft": false, "prerelease": false, "assets": [{{"name": "australian-tax-calculators-2.0.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.0.0/australian-tax-calculators-2.0.0.tar.gz", "digest": "sha256:{SHA_A}"}}]}}]"#
+        r#"[{{"tag_name": "australian-tax-calculators/v2.0.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{{"name": "australian-tax-calculators-2.0.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.0.0/australian-tax-calculators-2.0.0.tar.gz", "digest": "sha256:{SHA_A}"}}]}}]"#
     );
     let up_to_date = bump::select_release(
         "australian-tax-calculators",
@@ -298,6 +298,42 @@ fn select_release_handles_ozzit_same_version_and_immutable_checks() {
 }
 
 #[test]
+fn select_release_requires_immutable_for_asset_updates() {
+    let formula_text = atc_formula_text();
+    let asset = format!(
+        r#"[{{"name": "australian-tax-calculators-2.1.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/australian-accounting/releases/download/australian-tax-calculators/v2.1.0/australian-tax-calculators-2.1.0.tar.gz", "digest": "sha256:{SHA_B}"}}]"#
+    );
+    for extra in [r#", "immutable": false"#, ""] {
+        let releases = format!(
+            r#"[{{"tag_name": "australian-tax-calculators/v2.1.0", "draft": false, "prerelease": false{extra}, "assets": {asset}}}]"#
+        );
+        let err = bump::select_release(
+            "australian-tax-calculators",
+            &formula_text,
+            "f.rb",
+            &releases,
+        )
+        .expect_err("asset update must require immutable release");
+        assert!(
+            matches!(&err, Error::Failed(msg) if msg.contains("immutable")),
+            "{err:?}"
+        );
+    }
+
+    let immutable = format!(
+        r#"[{{"tag_name": "australian-tax-calculators/v2.1.0", "draft": false, "prerelease": false, "immutable": true, "assets": {asset}}}]"#
+    );
+    let decision = bump::select_release(
+        "australian-tax-calculators",
+        &formula_text,
+        "f.rb",
+        &immutable,
+    )
+    .expect("immutable asset update ok");
+    assert!(matches!(decision, ReleaseDecision::UpdateAsset { .. }));
+}
+
+#[test]
 fn select_release_rejects_malformed_json_and_bad_assets() {
     let rp_text = format!(
         "class ReleasePolicy < Formula\n  url \"https://github.com/ryanduguid/release-policy/releases/download/v0.11.0/release-policy-0.11.0.tar.gz\"\n  sha256 \"{SHA_A}\"\nend\n"
@@ -306,12 +342,12 @@ fn select_release_rejects_malformed_json_and_bad_assets() {
         "not-json",
         "{}",
         "[]",
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false}]"#,
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "assets": []}]"#,
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "assets": [{"name": "release-policy-0.12.0.tar.gz"}]}]"#,
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://evil.invalid/x.tar.gz"}]}]"#,
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/release-policy/releases/download/v0.12.0/release-policy-0.12.0.tar.gz"}]}]"#,
-        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/release-policy/releases/download/v0.12.0/release-policy-0.12.0.tar.gz", "digest": "md5:1234"}]}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true, "assets": []}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{"name": "release-policy-0.12.0.tar.gz"}]}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://evil.invalid/x.tar.gz"}]}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/release-policy/releases/download/v0.12.0/release-policy-0.12.0.tar.gz"}]}]"#,
+        r#"[{"tag_name": "v0.12.0", "draft": false, "prerelease": false, "immutable": true, "assets": [{"name": "release-policy-0.12.0.tar.gz", "browser_download_url": "https://github.com/ryanduguid/release-policy/releases/download/v0.12.0/release-policy-0.12.0.tar.gz", "digest": "md5:1234"}]}]"#,
     ] {
         assert!(
             bump::select_release("release-policy", &rp_text, "rp.rb", bad).is_err(),
