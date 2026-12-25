@@ -170,7 +170,7 @@ jobs:
               for recipe in Formula/**/*.rb; do
                 name="$(basename "$recipe" .rb)"
                 case "$name" in
-                  aasb-corpus|aus-accounting-mcp|australian-tax-calculators|ozzit|monthly-close-control-plane)
+                  aasb-corpus|aus-accounting-mcp|ozzit|monthly-close-control-plane)
                     continue
                     ;;
                 esac
