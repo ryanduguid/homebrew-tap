@@ -24,9 +24,8 @@ fn real_formula_dir_all_excludes_non_bottleable_and_bottled() {
         .filter_map(|path| {
             let name = path.file_stem()?.to_str()?.to_owned();
             let text = fs::read_to_string(&path).expect("read formula");
-            let eligible = name != "aus-accounting-mcp"
-                && !text.contains("Language::Python::Virtualenv")
-                && !bottles::has_bottle_block(&text);
+            let eligible =
+                !text.contains("Language::Python::Virtualenv") && !bottles::has_bottle_block(&text);
             eligible.then_some(name)
         })
         .collect();
@@ -35,7 +34,7 @@ fn real_formula_dir_all_excludes_non_bottleable_and_bottled() {
     let (arg, formulae) = bottles::resolve(&fdir, "all").expect("resolves");
     assert_eq!(arg, "all");
     assert_eq!(formulae, expected);
-    assert!(!formulae.contains(&"aus-accounting-mcp".to_owned()));
+    assert!(formulae.contains(&"aus-accounting-mcp".to_owned()));
 }
 
 #[test]
@@ -85,10 +84,12 @@ fn explicit_dispatch_handles_eligible_non_bottleable_and_unknown() {
             vec!["australian-tax-calculators".to_owned()]
         )
     );
-    let err = bottles::resolve(&fdir, "aus-accounting-mcp").expect_err("non-bottleable");
-    assert!(
-        matches!(&err, Error::Failed(msg) if msg.contains("not bottleable") && msg.contains("NON_BOTTLEABLE")),
-        "{err:?}"
+    assert_eq!(
+        bottles::resolve(&fdir, "aus-accounting-mcp").expect("explicit native rust mcp"),
+        (
+            "aus-accounting-mcp".to_owned(),
+            vec!["aus-accounting-mcp".to_owned()]
+        )
     );
     let err = bottles::resolve(&fdir, "does-not-exist").expect_err("unknown");
     assert!(

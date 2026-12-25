@@ -172,7 +172,7 @@ pub fn validate_manifest_dir(formula_dir: &Path) -> Result<Vec<ManifestEntry>, E
         let path = formula_dir.join(format!("{}.rb", entry.formula));
         let source = path.display().to_string();
         let text = py::read_text(&path)?;
-        if let Some(reason) = bottles::non_bottleable_reason(entry.formula, &text) {
+        if let Some(reason) = bottles::non_bottleable_reason(&text) {
             return Err(Error::Failed(format!(
                 "{}: manifest entry is non-bottleable: {reason}",
                 entry.formula

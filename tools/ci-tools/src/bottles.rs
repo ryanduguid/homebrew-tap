@@ -1,4 +1,4 @@
-//! Bottle build matrix selection with explicit and language-based exclusions.
+//! Bottle build matrix selection with language-based exclusions.
 
 use crate::{Error, py};
 use std::{
@@ -7,19 +7,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Formulae that cannot be bottled (for example, Python virtualenv formulae).
-pub const NON_BOTTLEABLE: [&str; 1] = ["aus-accounting-mcp"];
-
 /// Runners that build prebuilt bottles, in matrix order.
 pub const BOTTLE_OSES: [&str; 3] = ["macos-latest", "ubuntu-latest", "ubuntu-24.04-arm"];
 
 const PYTHON_VIRTUALENV_MARKER: &str = "Language::Python::Virtualenv";
 
-/// Returns a non-bottleable explanation when `name` or its Ruby source cannot be bottled.
-pub fn non_bottleable_reason(name: &str, text: &str) -> Option<&'static str> {
-    if NON_BOTTLEABLE.contains(&name) {
-        return Some("explicitly listed in NON_BOTTLEABLE");
-    }
+/// Returns a non-bottleable explanation when a formula's Ruby source cannot be bottled.
+pub fn non_bottleable_reason(text: &str) -> Option<&'static str> {
     if text.contains(PYTHON_VIRTUALENV_MARKER) {
         return Some("contains Language::Python::Virtualenv");
     }
@@ -66,9 +60,7 @@ pub fn resolve(formula_dir: &Path, input: &str) -> Result<(String, Vec<String>),
     if inp == "all" {
         let selected = available
             .iter()
-            .filter(|(name, text)| {
-                non_bottleable_reason(name, text).is_none() && !has_bottle_block(text)
-            })
+            .filter(|(_, text)| non_bottleable_reason(text).is_none() && !has_bottle_block(text))
             .map(|(name, _)| name.clone())
             .collect();
         return Ok(("all".to_owned(), selected));
@@ -77,7 +69,7 @@ pub fn resolve(formula_dir: &Path, input: &str) -> Result<(String, Vec<String>),
     if is_valid_formula_name(inp)
         && let Some(text) = available.get(inp)
     {
-        if let Some(reason) = non_bottleable_reason(inp, text) {
+        if let Some(reason) = non_bottleable_reason(text) {
             return Err(Error::Failed(format!(
                 "formula '{inp}' is not bottleable: {reason}"
             )));

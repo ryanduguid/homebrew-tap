@@ -15,7 +15,7 @@ on:
         required: true
         type: string
       url:
-        description: "New upstream source archive URL (commit-pinned for ozzit)"
+        description: "New upstream source archive URL (commit-pinned for aus-accounting-mcp and ozzit)"
         required: true
         type: string
       sha256:
@@ -150,14 +150,7 @@ jobs:
             --version "$version" \
             --url "$url" \
             --sha256 "$sha256")"
-          IFS=$'\t' read -r _ repo coupled <<< "$meta"
-
-          if [ "$formula" = "ozzit" ]; then
-            tag="v${version}"
-          else
-            tag="${url#https://github.com/${repo}/releases/download/}"
-            tag="${tag%/*}"
-          fi
+          IFS=$'\t' read -r _ repo tag generated_archive <<< "$meta"
           rel_json="$(GH_TOKEN="$UPSTREAM_TOKEN" gh api "repos/${repo}/releases/tags/${tag}")"
           if [ "$(jq -r '.immutable // false' <<< "$rel_json")" != "true" ]; then
             echo "${formula}: release '${tag}' must be immutable." >&2
@@ -178,18 +171,18 @@ jobs:
             echo "${formula}: annotated tag '${tag}' failed GitHub signature or commit verification." >&2
             exit 1
           fi
-          if [ "$formula" = "ozzit" ]; then
-            expected_url="https://github.com/ryanduguid/Ozzit/archive/${commit_sha}.tar.gz"
+          if [ "$generated_archive" = "true" ]; then
+            expected_url="https://github.com/${repo}/archive/${commit_sha}.tar.gz"
             if [ "$url" != "$expected_url" ]; then
-              echo "ozzit: url '${url}' does not match verified commit archive '${expected_url}'." >&2
+              echo "${formula}: url '${url}' does not match verified commit archive '${expected_url}'." >&2
               exit 1
             fi
-            archive_file="${workdir}/ozzit-manual.tar.gz"
+            archive_file="${workdir}/${formula}-manual.tar.gz"
             download_allowlisted_archive "$url" "$archive_file"
             actual_sha256="$(sha256sum "$archive_file" | awk '{print $1}')"
             rm -f "$archive_file"
             if [ "$actual_sha256" != "$sha256" ]; then
-              echo "ozzit: supplied sha256 '${sha256}' does not match verified archive sha256 '${actual_sha256}'." >&2
+              echo "${formula}: supplied sha256 '${sha256}' does not match verified archive sha256 '${actual_sha256}'." >&2
               exit 1
             fi
             checksum_note="verified against downloaded commit-pinned archive (immutable release, GitHub-verified annotated tag ${tag_sha})"
@@ -217,20 +210,7 @@ jobs:
           EOF
           )"
 
-          if [ "$coupled" = "true" ]; then
-            body="${body}"$'\n\n'"$(cat <<'EOF'
-          ## Coupled formula update required
-
-          - [ ] Update `aus-accounting-mcp` to the matching `australian-tax-calculators` release.
-          - [ ] Refresh its pinned Python resources.
-          - [ ] Verify the executable version and SHA-256 compatibility.
-          - [ ] Run dependent formula tests.
-          - [ ] Replace the unsigned automation commit with a signed commit.
-          EOF
-          )"
-          else
-            body="${body}"$'\n\n'"Replace the unsigned automation commit with a signed commit before merging. Run \`Build and publish Homebrew bottles\` if prebuilt bottles are desired."
-          fi
+          body="${body}"$'\n\n'"Replace the unsigned automation commit with a signed commit before merging. Run \`Build and publish Homebrew bottles\` if prebuilt bottles are desired."
 
           GH_TOKEN="$TAP_PR_TOKEN" gh pr create \
             --base main \
@@ -371,7 +351,7 @@ jobs:
               --releases-json "$releases_file" \
               --github-output "$decision_file" || return 1
 
-            local status="" version="" tag="" asset_name="" url="" sha256="" generated_archive="" coupled="" digest_source="" recorded_url="" recorded_sha256=""
+            local status="" version="" tag="" asset_name="" url="" sha256="" generated_archive="" digest_source="" recorded_url="" recorded_sha256=""
             while IFS='=' read -r key val; do
               case "$key" in
                 status) status="$val" ;;
@@ -381,7 +361,6 @@ jobs:
                 url) url="$val" ;;
                 sha256) sha256="$val" ;;
                 generated_archive) generated_archive="$val" ;;
-                coupled) coupled="$val" ;;
                 digest_source) digest_source="$val" ;;
                 recorded_url) recorded_url="$val" ;;
                 recorded_sha256) recorded_sha256="$val" ;;
@@ -472,20 +451,7 @@ jobs:
           EOF
           )"
 
-            if [ "$coupled" = "true" ]; then
-              body="${body}"$'\n\n'"$(cat <<'EOF'
-          ## Coupled formula update required
-
-          - [ ] Update `aus-accounting-mcp` to the matching `australian-tax-calculators` release.
-          - [ ] Refresh its pinned Python resources.
-          - [ ] Verify the executable version and SHA-256 compatibility.
-          - [ ] Run dependent formula tests.
-          - [ ] Replace the unsigned automation commit with a signed commit.
-          EOF
-          )"
-            else
-              body="${body}"$'\n\n'"Replace the unsigned automation commit with a signed commit before merging. Run \`Build and publish Homebrew bottles\` if prebuilt bottles are desired."
-            fi
+            body="${body}"$'\n\n'"Replace the unsigned automation commit with a signed commit before merging. Run \`Build and publish Homebrew bottles\` if prebuilt bottles are desired."
 
             GH_TOKEN="$TAP_PR_TOKEN" gh pr create \
               --base main \
@@ -499,7 +465,7 @@ jobs:
 
           new_prs=0
           failures=0
-          while IFS=$'\t' read -r formula repo _ _ _; do
+          while IFS=$'\t' read -r formula repo _ _; do
             if [ "$new_prs" -ge "$MAX_NEW_PRS" ]; then
               echo "Reached MAX_NEW_PRS=${MAX_NEW_PRS}; stopping for this run."
               break

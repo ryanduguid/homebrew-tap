@@ -322,7 +322,13 @@ fn bump_formula(values: &Values, out: &mut dyn Write) -> Result<(), Error> {
     let entry = bump::bump_formula_file(Path::new(&formula_path), &input)?;
     print(
         out,
-        &format!("{}\t{}\t{}", entry.formula, entry.repo, entry.coupled),
+        &format!(
+            "{}\t{}\t{}\t{}",
+            entry.formula,
+            entry.repo,
+            entry.tag_for(input.version.trim()),
+            entry.generated_archive
+        ),
     )
 }
 
