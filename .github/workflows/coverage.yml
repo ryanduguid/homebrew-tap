@@ -103,33 +103,26 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
   measure:
-    name: Measure formula coverage
+    name: Measure formula coverage (${{ matrix.shard }})
     needs: [changes]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # Pin the 3 slowest dependency groups so every shard finishes near ~7m;
+        # `rest` collects all remaining (and any newly added) formulae.
+        shard: [aasb-corpus, aus-accounting-mcp, ozzit-monthly-close, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install pinned toolchain
-        working-directory: tools/ci-tools
-        run: rustup toolchain install 1.100 --profile minimal
-      - name: Restore the dependency build cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        env:
-          RUSTUP_TOOLCHAIN: "1.100"
-        with:
-          workspaces: tools/ci-tools
-          shared-key: ci-tools-nodf
-          save-if: false
-      - name: Build CI tools
-        working-directory: tools/ci-tools
-        run: cargo build --locked --release --no-default-features
-      - name: Build and test the formulae
+      - name: Build and test shard formulae
         env:
           HOMEBREW_NO_ANALYTICS: "1"
           HOMEBREW_NO_AUTO_UPDATE: "1"
+          SHARD: ${{ matrix.shard }}
         run: |
           eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
           set -euo pipefail
@@ -137,7 +130,8 @@ jobs:
           tap=$(brew --repository ryanduguid/tap)
           test "$(git -C "$tap" rev-parse HEAD)" = "$(git rev-parse HEAD)"
           brew trust ryanduguid/tap
-          mkdir -p "$(brew --cache)/tap-formula-coverage"
+          cov_dir="$(brew --cache)/tap-formula-coverage"
+          mkdir -p "$cov_dir" "$RUNNER_TEMP/formula-lcov"
           shopt -s globstar nullglob
           declare -A measured=()
           measure_formula() {
@@ -161,12 +155,79 @@ jobs:
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" "$command" --build-from-source "$formula"
             brew ruby -- "$GITHUB_WORKSPACE/.github/coverage/run.rb" test "$formula"
           }
-          for recipe in Formula/**/*.rb; do
-            measure_formula "$(basename "$recipe" .rb)"
+          case "$SHARD" in
+            aasb-corpus)
+              measure_formula aasb-corpus
+              ;;
+            aus-accounting-mcp)
+              measure_formula aus-accounting-mcp
+              ;;
+            ozzit-monthly-close)
+              measure_formula ozzit
+              measure_formula monthly-close-control-plane
+              ;;
+            rest)
+              for recipe in Formula/**/*.rb; do
+                name="$(basename "$recipe" .rb)"
+                case "$name" in
+                  aasb-corpus|aus-accounting-mcp|australian-tax-calculators|ozzit|monthly-close-control-plane)
+                    continue
+                    ;;
+                esac
+                measure_formula "$name"
+              done
+              ;;
+            *)
+              echo "::error::Unknown coverage shard: $SHARD"
+              exit 1
+              ;;
+          esac
+          # Prefix per-process filenames with the shard name so PIDs cannot collide across runners.
+          for file in "$cov_dir"/*.lcov; do
+            cp "$file" "$RUNNER_TEMP/formula-lcov/${SHARD}-$(basename "$file")"
           done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula-coverage-${{ matrix.shard }}
+          path: ${{ runner.temp }}/formula-lcov/*.lcov
+          if-no-files-found: error
+          retention-days: 1
+
+  # Kept separate from `codecov` so repository code never runs with `id-token: write`.
+  merge-formula-coverage:
+    name: Merge formula coverage
+    needs: [changes, measure]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.code != 'false' && needs.measure.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install pinned toolchain
+        working-directory: tools/ci-tools
+        run: rustup toolchain install 1.100 --profile minimal
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        env:
+          RUSTUP_TOOLCHAIN: "1.100"
+        with:
+          workspaces: tools/ci-tools
+          shared-key: ci-tools-nodf
+          save-if: false
+      - name: Build CI tools
+        working-directory: tools/ci-tools
+        run: cargo build --locked --release --no-default-features
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: formula-coverage-*
+          path: ${{ runner.temp }}/tap-formula-coverage
+          merge-multiple: true
+      - name: Merge formula coverage shards
+        run: |
           "$GITHUB_WORKSPACE/tools/ci-tools/target/release/ci-tools" formula-coverage-report \
             --formula-dir "$GITHUB_WORKSPACE/Formula" \
-            --lcov-dir "$(brew --cache)/tap-formula-coverage" \
+            --lcov-dir "$RUNNER_TEMP/tap-formula-coverage" \
             --output "$RUNNER_TEMP/coverage-formulae.lcov"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -225,7 +286,7 @@ jobs:
 
   codecov:
     name: Upload formula coverage to Codecov
-    needs: [changes, measure, ci-tools]
+    needs: [changes, measure, merge-formula-coverage, ci-tools]
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -234,13 +295,14 @@ jobs:
       id-token: write
     steps:
       - name: Fail if required upstream jobs did not succeed
-        if: needs.changes.result != 'success' || (needs.changes.outputs.code != 'false' && (needs.measure.result != 'success' || needs.ci-tools.result != 'success'))
+        if: needs.changes.result != 'success' || (needs.changes.outputs.code != 'false' && (needs.measure.result != 'success' || needs.merge-formula-coverage.result != 'success' || needs.ci-tools.result != 'success'))
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           MEASURE_RESULT: ${{ needs.measure.result }}
+          MERGE_RESULT: ${{ needs.merge-formula-coverage.result }}
           CI_TOOLS_RESULT: ${{ needs.ci-tools.result }}
         run: |
-          echo "::error::Upstream coverage jobs did not succeed (changes=$CHANGES_RESULT, measure=$MEASURE_RESULT, ci-tools=$CI_TOOLS_RESULT)."
+          echo "::error::Upstream coverage jobs did not succeed (changes=$CHANGES_RESULT, measure=$MEASURE_RESULT, merge-formula-coverage=$MERGE_RESULT, ci-tools=$CI_TOOLS_RESULT)."
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
