@@ -63,8 +63,7 @@ jobs:
           INPUT_FORMULA: ${{ inputs.formula }}
         run: |
           set -euo pipefail
-          # Explicit non-bottleable exclusion (aus-accounting-mcp) and
-          # Language::Python::Virtualenv safeguard are enforced by ci-tools bottle-matrix.
+          # Language::Python::Virtualenv safeguard is enforced by ci-tools bottle-matrix.
           tools/ci-tools/target/release/ci-tools bottle-matrix \
             --formula-dir Formula \
             --formula "$INPUT_FORMULA" \

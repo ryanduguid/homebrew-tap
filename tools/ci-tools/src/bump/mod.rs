@@ -340,16 +340,16 @@ pub fn decision_outputs(decision: &ReleaseDecision) -> String {
             url,
             sha256,
         } => format!(
-            "status=update\nversion={version}\ntag={tag}\nrepo={}\nasset_name={asset_name}\nurl={url}\nsha256={sha256}\ngenerated_archive=false\ncoupled={}\ndigest_source=github-release-asset-digest\n",
-            entry.repo, entry.coupled
+            "status=update\nversion={version}\ntag={tag}\nrepo={}\nasset_name={asset_name}\nurl={url}\nsha256={sha256}\ngenerated_archive=false\ndigest_source=github-release-asset-digest\n",
+            entry.repo
         ),
         ReleaseDecision::UpdateGeneratedArchive {
             entry,
             version,
             tag,
         } => format!(
-            "status=update\nversion={version}\ntag={tag}\nrepo={}\ngenerated_archive=true\ncoupled={}\nimmutable=true\n",
-            entry.repo, entry.coupled
+            "status=update\nversion={version}\ntag={tag}\nrepo={}\ngenerated_archive=true\nimmutable=true\n",
+            entry.repo
         ),
     }
 }

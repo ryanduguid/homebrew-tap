@@ -29,25 +29,27 @@ fn atc_formula_text() -> String {
 #[test]
 fn dry_run_validates_all_rust_formula_mappings() {
     let entries = bump::validate_manifest_dir(&repo_formula_dir()).expect("all mappings valid");
-    assert_eq!(entries.len(), 9);
+    assert_eq!(entries.len(), 10);
     assert!(
-        entries
-            .iter()
-            .any(|e| e.formula == "australian-tax-calculators" && e.coupled)
+        entries.iter().any(|e| e.formula == "aus-accounting-mcp"
+            && e.generated_archive
+            && e.requires_version)
     );
     assert!(
         entries
             .iter()
             .any(|e| e.formula == "ozzit" && e.generated_archive && e.requires_version)
     );
-    assert!(!entries.iter().any(|e| e.formula == "aus-accounting-mcp"));
 
     let (res, stdout) = run(&["bump-manifest", "--check-dir", s(&repo_formula_dir())]);
     assert_eq!(res, Ok(()));
-    assert_eq!(stdout.lines().count(), 9);
-    assert!(stdout.contains("aasb-corpus\tryanduguid/aasb-corpus\tv\tfalse\tfalse"));
-    assert!(stdout.contains("australian-tax-calculators\tryanduguid/australian-accounting\taustralian-tax-calculators/v\tfalse\ttrue"));
-    assert!(stdout.contains("ozzit\tryanduguid/Ozzit\tv\ttrue\tfalse"));
+    assert_eq!(stdout.lines().count(), 10);
+    assert!(stdout.contains("aasb-corpus\tryanduguid/aasb-corpus\tv\tfalse"));
+    assert!(stdout.contains(
+        "aus-accounting-mcp\tryanduguid/australian-accounting\taus-accounting-mcp/v\ttrue"
+    ));
+    assert!(stdout.contains("australian-tax-calculators\tryanduguid/australian-accounting\taustralian-tax-calculators/v\tfalse"));
+    assert!(stdout.contains("ozzit\tryanduguid/Ozzit\tv\ttrue"));
 
     let (res_plain, stdout_plain) = run(&["bump-manifest"]);
     assert_eq!(res_plain, Ok(()));
@@ -60,8 +62,8 @@ fn manifest_rejects_python_formula_and_unknown_lookup() {
     let fdir = tmp.path().join("Formula");
     fs::create_dir(&fdir).expect("mkdir");
     fs::write(
-        fdir.join("australian-tax-calculators.rb"),
-        "class AustralianTaxCalculators < Formula\n  include Language::Python::Virtualenv\nend\n",
+        fdir.join("aus-accounting-mcp.rb"),
+        "class AusAccountingMcp < Formula\n  include Language::Python::Virtualenv\nend\n",
     )
     .expect("write");
     let err = bump::validate_manifest_dir(&fdir).expect_err("rejects virtualenv");
@@ -69,7 +71,7 @@ fn manifest_rejects_python_formula_and_unknown_lookup() {
         matches!(&err, Error::Failed(msg) if msg.contains("non-bottleable")),
         "{err:?}"
     );
-    assert!(bump::lookup("aus-accounting-mcp").is_err());
+    assert!(bump::lookup("unknown-formula").is_err());
 }
 
 #[test]
@@ -88,6 +90,13 @@ fn manifest_url_validation_covers_assets_and_ozzit_archives() {
     assert!(ozzit.validate_bump_url("3.13.0", tag_url).is_err());
     assert_eq!(ozzit.validate_existing_url("3.13.0", tag_url), Ok(()));
     assert!(ozzit.validate_existing_url("3.13.0", wrong_tag).is_err());
+
+    let mcp = bump::lookup("aus-accounting-mcp").expect("mcp");
+    let mcp_commit =
+        format!("https://github.com/ryanduguid/australian-accounting/archive/{COMMIT_SHA}.tar.gz");
+    assert_eq!(mcp.tag_for("1.0.2"), "aus-accounting-mcp/v1.0.2");
+    assert_eq!(mcp.validate_bump_url("1.0.2", &mcp_commit), Ok(()));
+    assert!(mcp.validate_bump_url("1.0.2", &commit_url).is_err());
 }
 
 #[test]
@@ -217,7 +226,7 @@ fn select_release_filters_monorepo_tags_and_picks_newest_stable() {
     let out = bump::decision_outputs(&decision);
     assert!(
         out.contains("status=update\n")
-            && out.contains("coupled=true\n")
+            && out.contains("generated_archive=false\n")
             && out.contains("digest_source=github-release-asset-digest\n")
     );
 }
@@ -412,7 +421,7 @@ fn bump_formula_cli_updates_ozzit_and_strips_bottle() {
     ];
     assert_eq!(
         run(&args),
-        (Ok(()), "ozzit\tryanduguid/Ozzit\tfalse\n".into())
+        (Ok(()), "ozzit\tryanduguid/Ozzit\tv3.13.0\ttrue\n".into())
     );
     let updated = text(&formula_path);
     assert!(updated.contains(&format!(

@@ -58,7 +58,7 @@ brew verify ryanduguid/tap/ozzit
 | --- | --- | --- | --- |
 | `ozzit` | `ozzit` | Native Microsoft Excel LAMBDA functions for Australian financial modelling (`ozzit` CLI plus `ozzit.xlsx`, `oz.txt` and `functions.csv` under `$(brew --prefix)/share/ozzit`) | [ryanduguid/Ozzit](https://github.com/ryanduguid/Ozzit) |
 | `australian-tax-calculators` | `australian-tax-calculators` | Deterministic Rust CLI covering 181 bounded Australian tax and superannuation calculation worksheets | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/australian-tax-calculators) |
-| `aus-accounting-mcp` | `aus-accounting-mcp` | Local MCP server over stdio for Australian accounting reviews, tax and super worksheets and cited retrieval from a configured Markdown folder; the worksheets run its own copy of the `australian-tax-calculators` executable, taken at install time | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/apps/aus-accounting-mcp) |
+| `aus-accounting-mcp` | `aus-accounting-mcp` | Local native Rust MCP server over stdio for Australian accounting reviews, tax and super worksheets and cited retrieval from a configured Markdown folder | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/apps/aus-accounting-mcp) |
 | `solomons-sword` | `solomons-sword` | Division 6 trust allocation, s 100A risk zoning and s 99B review CLI | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/solomons-sword) |
 | `the-exchequer-tally` | `the-exchequer-tally` | Corporate tax, franking ledger and Division 203 benchmark review CLI | [ryanduguid/australian-accounting](https://github.com/ryanduguid/australian-accounting/tree/main/packages/the-exchequer-tally) |
 | `review-ready-gate` | `review-ready` | Offline workpaper completeness and tie-out controls CLI | [ryanduguid/accounting-review-pipeline](https://github.com/ryanduguid/accounting-review-pipeline/tree/main/packages/review-ready-gate) |
@@ -83,12 +83,12 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #404 (`51754974947`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51754974947) on `2026-12-25T08:38:32Z` (`main` at `f028a97`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #408 (`51767212658`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51767212658) on `2026-12-25T10:01:54Z` (`main` at `c2ad5a9`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aasb-corpus` | 0.4.4 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `aus-accounting-mcp` | 0.17.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `aus-accounting-mcp` | 1.0.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.3.6 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 2.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
@@ -108,12 +108,11 @@ Refresh this table from the latest `Test Homebrew formulae` run (`GH_TOKEN` or `
 tools/ci-tools/target/release/ci-tools ci-table --repo ryanduguid/homebrew-tap --write
 ```
 
-- Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 9 Rust CLI formulae; `workflow_dispatch` supports manual bumps). Store `TAP_PR_TOKEN` in the `tap-pr-automation` GitHub Environment restricted to `main`, rather than as an unscoped repository secret.
-- `aus-accounting-mcp` accepts only the `australian-tax-calculators` version its release pins, so bump the 2 together; CI retests a formula's dependents when it changes.
+- Bump a formula on a new upstream release with the `Bump formula version` workflow (`schedule` runs daily for the 10 Rust CLI formulae; `workflow_dispatch` supports manual bumps). Store `TAP_PR_TOKEN` in the `tap-pr-automation` GitHub Environment restricted to `main`, rather than as an unscoped repository secret.
 - Stage prebuilt macOS and Linux bottles as draft releases and open an update PR with the `Build and publish Homebrew bottles` workflow (`workflow_dispatch`); `Publish staged Homebrew bottles` publishes the draft release after the bottle block merges to `main`.
 - Automated bump and bottle workflows open unsigned drafts. To meet the signed commit requirement on `main`:
   1. Verify the version, source URL and checksum against the release. Check any staged bottles.
-  2. Start a branch from `main`, copy the verified changes and update any coupled formulae.
+  2. Start a branch from `main` and copy the verified changes.
   3. Compare the result with the draft. Sign the commit and open a replacement draft linking the original.
   4. Check the audit and install results before marking the replacement ready. After it merges, close the original draft.
 

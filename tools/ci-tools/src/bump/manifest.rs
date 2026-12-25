@@ -13,11 +13,18 @@ pub struct ManifestEntry {
     pub asset_template: &'static str,
     pub generated_archive: bool,
     pub requires_version: bool,
-    pub coupled: bool,
 }
 
-/// Deterministic ordered manifest covering the Rust CLI formulae (excludes `aus-accounting-mcp`).
-pub const MANIFEST: [ManifestEntry; 9] = [
+/// Deterministic ordered manifest covering the 10 Rust CLI formulae.
+pub const MANIFEST: [ManifestEntry; 10] = [
+    ManifestEntry {
+        formula: "aus-accounting-mcp",
+        repo: "ryanduguid/australian-accounting",
+        tag_prefix: "aus-accounting-mcp/v",
+        asset_template: "",
+        generated_archive: true,
+        requires_version: true,
+    },
     ManifestEntry {
         formula: "australian-tax-calculators",
         repo: "ryanduguid/australian-accounting",
@@ -25,7 +32,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "australian-tax-calculators-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: true,
     },
     ManifestEntry {
         formula: "aasb-corpus",
@@ -34,7 +40,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "aasb-corpus-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "monthly-close-control-plane",
@@ -43,7 +48,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "monthly-close-control-plane-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "ozzit",
@@ -52,7 +56,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "",
         generated_archive: true,
         requires_version: true,
-        coupled: false,
     },
     ManifestEntry {
         formula: "release-policy",
@@ -61,7 +64,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "release-policy-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "review-ready-gate",
@@ -70,7 +72,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "review-ready-gate-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "solomons-sword",
@@ -79,7 +80,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "solomons-sword-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "tax-radar-au",
@@ -88,7 +88,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "au-tax-legislation-corpus-builder-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
     ManifestEntry {
         formula: "the-exchequer-tally",
@@ -97,7 +96,6 @@ pub const MANIFEST: [ManifestEntry; 9] = [
         asset_template: "the-exchequer-tally-{version}.tar.gz",
         generated_archive: false,
         requires_version: false,
-        coupled: false,
     },
 ];
 
@@ -127,7 +125,7 @@ impl ManifestEntry {
     }
 
     /// Validate a new bump `url`: uploaded assets must match the release asset URL;
-    /// generated archives (`ozzit`) must be commit-pinned.
+    /// generated archives (`aus-accounting-mcp`, `ozzit`) must be commit-pinned.
     pub fn validate_bump_url(&self, version: &str, url: &str) -> Result<(), Error> {
         if let Some(expected) = self.expected_release_url(version) {
             if url == expected {
@@ -176,14 +174,14 @@ pub fn lookup(name: &str) -> Result<ManifestEntry, Error> {
         .ok_or_else(|| Error::Failed(format!("formula '{name}' is not in the bump manifest")))
 }
 
-/// Format the manifest as deterministic TSV lines (`formula\trepo\ttag_prefix\tgenerated_archive\tcoupled`).
+/// Format the manifest as deterministic TSV lines (`formula\trepo\ttag_prefix\tgenerated_archive`).
 pub fn format_manifest_tsv(entries: &[ManifestEntry]) -> String {
     entries
         .iter()
         .map(|entry| {
             format!(
-                "{}\t{}\t{}\t{}\t{}",
-                entry.formula, entry.repo, entry.tag_prefix, entry.generated_archive, entry.coupled
+                "{}\t{}\t{}\t{}",
+                entry.formula, entry.repo, entry.tag_prefix, entry.generated_archive
             )
         })
         .collect::<Vec<_>>()
