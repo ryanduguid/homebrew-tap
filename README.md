@@ -83,17 +83,17 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #408 (`51767212658`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51767212658) on `2026-12-25T10:01:54Z` (`main` at `c2ad5a9`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #412 (`51806664803`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51806664803) on `2026-12-25T15:24:17Z` (`main` at `39ddd94`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aasb-corpus` | 0.4.4 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `aus-accounting-mcp` | 1.0.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `australian-tax-calculators` | 2.3.6 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `monthly-close-control-plane` | 2.0.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 2.3.7 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `monthly-close-control-plane` | 2.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.19.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `review-ready-gate` | 1.4.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `review-ready-gate` | 1.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.1.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `tax-radar-au` | 0.16.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `the-exchequer-tally` | 1.0.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
