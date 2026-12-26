@@ -271,7 +271,7 @@ jobs:
       - if: runner.os == 'macOS'
         run: cargo test --locked
       - if: runner.os == 'Linux'
-        uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+        uses: taiki-e/install-action@22bcfa50df7492e061fabef284e558f934ac863e # v2.91.9
         with:
           tool: cargo-llvm-cov@0.9.1
       - if: runner.os == 'Linux'
@@ -311,7 +311,7 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         with:
           name: formula-coverage
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: needs.changes.outputs.code != 'false'
         with:
           use_oidc: true
@@ -322,7 +322,7 @@ jobs:
         if: needs.changes.outputs.code != 'false'
         with:
           name: ci-tools-coverage
-      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+      - uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         if: needs.changes.outputs.code != 'false'
         with:
           use_oidc: true
@@ -332,7 +332,7 @@ jobs:
           fail_ci_if_error: true
       - name: Notify Codecov of docs-only pull request
         if: needs.changes.outputs.code == 'false' && github.event_name == 'pull_request'
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        uses: codecov/codecov-action@84b928902c8a96b3233d9019a0c1384c2a593d32 # v7.2.0
         with:
           use_oidc: true
           run_command: empty-upload

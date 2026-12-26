@@ -83,7 +83,7 @@ brew test ryanduguid/tap/<formula>
 ### Tested in CI
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #415 (`51819260030`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51819260030) on `2026-12-25T17:06:32Z` (`main` at `78be52e`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #418 (`51861685879`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51861685879) on `2026-12-25T23:05:24Z` (`main` at `7419d76`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Last verified against [`Test Homebrew formulae` run #415 (`51819260030`)](https:
 | `release-policy` | 0.20.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.1.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `tax-radar-au` | 0.16.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `tax-radar-au` | 0.17.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `the-exchequer-tally` | 1.0.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
