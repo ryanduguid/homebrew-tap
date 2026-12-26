@@ -99,7 +99,6 @@ fn strip_log_line(raw: &str) -> String {
     TS_RE.replace(&cleaned, "").into_owned()
 }
 
-/// `parse_job_log`.
 pub fn parse_log(text: &str) -> ParsedLog {
     let mut parsed = ParsedLog::default();
     for raw in py::splitlines(text) {
@@ -130,7 +129,6 @@ pub fn parse_log(text: &str) -> ParsedLog {
     parsed
 }
 
-/// `_terminal_outcome`.
 fn terminal(conclusion: Option<&str>) -> &'static str {
     match conclusion {
         Some("failure") => "Fail",
@@ -141,7 +139,6 @@ fn terminal(conclusion: Option<&str>) -> &'static str {
     }
 }
 
-/// `_step_label`.
 fn step_label(step: Option<Option<&str>>, job_conclusion: Option<&str>) -> &'static str {
     match step.flatten() {
         Some("success") => "Pass",
@@ -153,7 +150,6 @@ fn step_label(step: Option<Option<&str>>, job_conclusion: Option<&str>) -> &'sta
     }
 }
 
-/// `_split_bottle_mode`.
 fn split_bottle(formula: &Formula, job: &Job) -> &'static str {
     if job.step(RECEIPT_STEP).is_none() {
         return "unknown";
@@ -176,7 +172,6 @@ fn blocked_test(label: &str, failed: &str) -> String {
     }
 }
 
-/// `_evaluate_split_job`.
 fn split_job(formula: &Formula, job: &Job) -> Outcome {
     let conclusion = job.conclusion.as_deref();
     match job.style() {
@@ -218,7 +213,6 @@ fn split_job(formula: &Formula, job: &Job) -> Outcome {
     outcome("Pass", test, split_bottle(formula, job))
 }
 
-/// `_evaluate_missing_log`.
 fn missing_log(conclusion: Option<&str>) -> Outcome {
     let label = match conclusion {
         Some("cancelled") => "Cancelled (no log)",
@@ -229,7 +223,6 @@ fn missing_log(conclusion: Option<&str>) -> Outcome {
     outcome(label, label, "not run")
 }
 
-/// `_evaluate_absent_formula`.
 fn absent_formula(log: &ParsedLog, conclusion: Option<&str>) -> Outcome {
     let text = match conclusion {
         Some("success") if log.saw_no_change || !log.order.is_empty() => "Not run",
@@ -256,7 +249,6 @@ fn combined_state(job: &Job) -> (bool, Option<&str>) {
     }
 }
 
-/// `_evaluate_combined_job`.
 fn combined_job(formula: &Formula, job: &Job, log: Option<&ParsedLog>) -> Outcome {
     let (passed, conclusion) = combined_state(job);
     if job.style() == Some("failure") {
