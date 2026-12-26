@@ -295,8 +295,11 @@ fn the_pull_request_check_compares_rows_and_ignores_the_cited_run() {
         failure(check(&current, &["--check"])),
         format!("{}: the CI table differs from the rendered run", s(&path))
     );
-    // The push path reads the cited run and checks the structure, as before.
-    assert_eq!(cited_run_id_of(&path), "6");
+    // A push still uses the older run cited in the README.
+    assert_eq!(
+        run(&["cited-run-id", "--readme", s(&path)]),
+        (Ok(()), "6\n".into())
+    );
     let formula_dir = root.join("Formula");
     let structure = [
         "ci-table",
@@ -350,12 +353,6 @@ fn the_pull_request_check_still_needs_a_well_formed_citation() {
             "--ignore-citation needs --check"
         );
     }
-}
-
-fn cited_run_id_of(path: &Path) -> String {
-    let (result, printed) = run(&["cited-run-id", "--readme", s(path)]);
-    assert_eq!(result, Ok(()));
-    printed.trim_end().to_owned()
 }
 
 #[test]

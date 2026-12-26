@@ -31,7 +31,6 @@ static CITATION_RE: LazyLock<Regex> = LazyLock::new(|| {
 static SHORT_SHA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[0-9a-f]{7,40}\z").expect("valid pattern"));
 
-/// `_summarize_status`.
 fn summarise(ubuntu: &str, macos: &str) -> String {
     if ubuntu == macos {
         format!("{ubuntu} (Ubuntu, macOS)")
@@ -50,7 +49,6 @@ fn bottle_tags(formula: &Formula) -> String {
     tags.join(", ")
 }
 
-/// `_format_bottle_cell`.
 fn bottle_cell(formula: &Formula, ubuntu: &Outcome, macos: &Outcome) -> String {
     if formula.bottles.is_empty() {
         return if ubuntu.bottle == "source" && macos.bottle == "source" {
@@ -103,7 +101,6 @@ fn os_outcome(
 /// One rendered table row: name, version, Audit, Test, Bottle.
 pub type Row = [String; 5];
 
-/// `build_rows`.
 pub fn build_rows(
     formulas: &[Formula],
     jobs: &HashMap<JobKey, Job>,
@@ -207,7 +204,6 @@ fn block_span(readme: &str) -> Result<(usize, usize), Error> {
     Ok((start, end))
 }
 
-/// `replace_ci_block`.
 pub fn replace_block(readme: &str, block: &str) -> Result<String, Error> {
     let (start, end) = block_span(readme)?;
     Ok(format!("{}\n{block}\n{}", &readme[..start], &readme[end..]))
