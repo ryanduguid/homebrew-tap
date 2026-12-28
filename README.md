@@ -9,7 +9,7 @@
 
 <div align="center">
 
-[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![Codecov](https://codecov.io/gh/ryanduguid/homebrew-tap/graph/badge.svg)](https://codecov.io/gh/ryanduguid/homebrew-tap) [![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/901b0b01cbfd4e40a9389ff7dadd9c52)](https://app.codacy.com/gh/ryanduguid/homebrew-tap/dashboard)<br> [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/homebrew-tap.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/homebrew-tap) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17342/badge)](https://www.bestpractices.dev/projects/17342) [![dependency status](https://deps.rs/repo/github/ryanduguid/homebrew-tap/status.svg?path=tools/ci-tools)](https://deps.rs/repo/github/ryanduguid/homebrew-tap?path=tools/ci-tools) [![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
+[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![ci-tools coverage](https://codecov.io/gh/ryanduguid/homebrew-tap/graph/badge.svg)](https://codecov.io/gh/ryanduguid/homebrew-tap) [![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/901b0b01cbfd4e40a9389ff7dadd9c52)](https://app.codacy.com/gh/ryanduguid/homebrew-tap/dashboard)<br> [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/homebrew-tap.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/homebrew-tap) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17342/badge)](https://www.bestpractices.dev/projects/17342) [![dependency status](https://deps.rs/repo/github/ryanduguid/homebrew-tap/status.svg?path=tools/ci-tools)](https://deps.rs/repo/github/ryanduguid/homebrew-tap?path=tools/ci-tools) [![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
 
 [Install](#install) · [Available formulae](#available-formulae) · [Tested in CI](#tested-in-ci) · [Maintenance](#maintenance) · [Licence](#licence)
 
@@ -82,20 +82,22 @@ brew test ryanduguid/tap/<formula>
 
 ### Tested in CI
 
+Codecov measures the Rust tools in `tools/ci-tools`. Homebrew checks each changed formula on Ubuntu and macOS.
+
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #418 (`51861685879`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/51861685879) on `2026-12-25T23:05:24Z` (`main` at `7419d76`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #430 (`52227178624`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52227178624) on `2026-12-28T04:51:22Z` (`main` at `500be64`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aasb-corpus` | 0.4.4 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `aus-accounting-mcp` | 1.0.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `aus-accounting-mcp` | 1.0.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.3.7 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 2.1.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.20.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.1.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `tax-radar-au` | 0.17.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `tax-radar-au` | 0.18.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `the-exchequer-tally` | 1.0.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
