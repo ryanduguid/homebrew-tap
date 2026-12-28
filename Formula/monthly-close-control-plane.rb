@@ -14,9 +14,10 @@ class MonthlyCloseControlPlane < Formula
 
   test do
     assert_match version.to_s, shell_output("#{bin}/close-control --version")
-    # The demo writes fabricated inputs and reviews them; exit 2 means exceptions to review.
+    # The demo compares June and July across the financial year boundary.
     assert_match "close-control: REVIEW", shell_output("#{bin}/close-control demo --output demo", 2)
-    assert_path_exists testpath/"demo/pack/close-review-pack.json"
-    assert_path_exists testpath/"demo/pack/exceptions.csv"
+    pack = JSON.parse((testpath/"demo/pack/close-review-pack.json").read)
+    assert_equal "REVIEW", pack["overall_status"]
+    assert_match(/^financial_year_reset,REVIEW,/, (testpath/"demo/pack/exceptions.csv").read)
   end
 end
