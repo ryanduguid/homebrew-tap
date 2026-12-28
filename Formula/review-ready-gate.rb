@@ -1,8 +1,8 @@
 class ReviewReadyGate < Formula
   desc "Offline workpaper completeness and tie-out controls CLI (review-ready)"
   homepage "https://github.com/ryanduguid/MonthEndgame/tree/main/packages/review-ready-gate"
-  url "https://github.com/ryanduguid/MonthEndgame/releases/download/review-ready-gate/v1.5.0/review-ready-gate-1.5.0.tar.gz"
-  sha256 "92b7afad8237456874c4f66153fc62c9297f7aa4ae54759cad7b8aaa35885891"
+  url "https://github.com/ryanduguid/MonthEndgame/releases/download/review-ready-gate/v1.5.1/review-ready-gate-1.5.1.tar.gz"
+  sha256 "bfc24dbca62ef16bbb3cc60755df15e132776d1d479972c119c8c7e597437bd0"
   license "AGPL-3.0-or-later"
 
   depends_on "rust" => :build
