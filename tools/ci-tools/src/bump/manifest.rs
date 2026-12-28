@@ -43,7 +43,7 @@ pub const MANIFEST: [ManifestEntry; 10] = [
     },
     ManifestEntry {
         formula: "monthly-close-control-plane",
-        repo: "ryanduguid/accounting-review-pipeline",
+        repo: "ryanduguid/MonthEndgame",
         tag_prefix: "monthly-close-control-plane/v",
         asset_template: "monthly-close-control-plane-{version}.tar.gz",
         generated_archive: false,
@@ -67,7 +67,7 @@ pub const MANIFEST: [ManifestEntry; 10] = [
     },
     ManifestEntry {
         formula: "review-ready-gate",
-        repo: "ryanduguid/accounting-review-pipeline",
+        repo: "ryanduguid/MonthEndgame",
         tag_prefix: "review-ready-gate/v",
         asset_template: "review-ready-gate-{version}.tar.gz",
         generated_archive: false,
