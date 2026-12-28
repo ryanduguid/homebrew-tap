@@ -1,9 +1,9 @@
 # cargo llvm-cov writes absolute runner paths into the ci-tools report.
 fixes:
   - "/home/runner/work/homebrew-tap/homebrew-tap/::"
-# Docs-only paths mirror .github/workflows/coverage.yml so Codecov's
-# empty-upload confirms no executable source changed when formula builds skip.
+# ci.yml checks Homebrew formulae. Codecov measures the Rust tools.
 ignore:
+  - "^Formula/.*\\.rb$"
   - "^README\\.md$"
   - "^CHANGELOG\\.md$"
   - "^LICENSE$"
