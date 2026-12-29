@@ -30,16 +30,11 @@ fn atc_formula_text() -> String {
 fn dry_run_validates_all_rust_formula_mappings() {
     let entries = bump::validate_manifest_dir(&repo_formula_dir()).expect("all mappings valid");
     assert_eq!(entries.len(), 10);
-    assert!(
-        entries.iter().any(|e| e.formula == "aus-accounting-mcp"
-            && e.generated_archive
-            && e.requires_version)
-    );
-    assert!(
-        entries
-            .iter()
-            .any(|e| e.formula == "ozzit" && e.generated_archive && e.requires_version)
-    );
+    for entry in &entries {
+        let archive = matches!(entry.formula, "aus-accounting-mcp" | "ozzit");
+        assert_eq!(entry.generated_archive, archive, "{}", entry.formula);
+        assert_eq!(entry.requires_version, archive, "{}", entry.formula);
+    }
 
     let (res, stdout) = run(&["bump-manifest", "--check-dir", s(&repo_formula_dir())]);
     assert_eq!(res, Ok(()));

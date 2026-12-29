@@ -15,6 +15,23 @@ pub struct ManifestEntry {
     pub requires_version: bool,
 }
 
+#[must_use]
+const fn release_asset(
+    formula: &'static str,
+    repo: &'static str,
+    tag_prefix: &'static str,
+    asset_template: &'static str,
+) -> ManifestEntry {
+    ManifestEntry {
+        formula,
+        repo,
+        tag_prefix,
+        asset_template,
+        generated_archive: false,
+        requires_version: false,
+    }
+}
+
 /// Deterministic ordered manifest covering the 10 Rust CLI formulae.
 pub const MANIFEST: [ManifestEntry; 10] = [
     ManifestEntry {
@@ -25,30 +42,24 @@ pub const MANIFEST: [ManifestEntry; 10] = [
         generated_archive: true,
         requires_version: true,
     },
-    ManifestEntry {
-        formula: "australian-tax-calculators",
-        repo: "ryanduguid/australian-accounting",
-        tag_prefix: "australian-tax-calculators/v",
-        asset_template: "australian-tax-calculators-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "aasb-corpus",
-        repo: "ryanduguid/aasb-corpus",
-        tag_prefix: "v",
-        asset_template: "aasb-corpus-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "monthly-close-control-plane",
-        repo: "ryanduguid/MonthEndgame",
-        tag_prefix: "monthly-close-control-plane/v",
-        asset_template: "monthly-close-control-plane-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
+    release_asset(
+        "australian-tax-calculators",
+        "ryanduguid/australian-accounting",
+        "australian-tax-calculators/v",
+        "australian-tax-calculators-{version}.tar.gz",
+    ),
+    release_asset(
+        "aasb-corpus",
+        "ryanduguid/aasb-corpus",
+        "v",
+        "aasb-corpus-{version}.tar.gz",
+    ),
+    release_asset(
+        "monthly-close-control-plane",
+        "ryanduguid/MonthEndgame",
+        "monthly-close-control-plane/v",
+        "monthly-close-control-plane-{version}.tar.gz",
+    ),
     ManifestEntry {
         formula: "ozzit",
         repo: "ryanduguid/Ozzit",
@@ -57,46 +68,36 @@ pub const MANIFEST: [ManifestEntry; 10] = [
         generated_archive: true,
         requires_version: true,
     },
-    ManifestEntry {
-        formula: "release-policy",
-        repo: "ryanduguid/release-policy",
-        tag_prefix: "v",
-        asset_template: "release-policy-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "review-ready-gate",
-        repo: "ryanduguid/MonthEndgame",
-        tag_prefix: "review-ready-gate/v",
-        asset_template: "review-ready-gate-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "solomons-sword",
-        repo: "ryanduguid/australian-accounting",
-        tag_prefix: "solomons-sword/v",
-        asset_template: "solomons-sword-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "tax-radar-au",
-        repo: "ryanduguid/PaulGoodman",
-        tag_prefix: "v",
-        asset_template: "au-tax-legislation-corpus-builder-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
-    ManifestEntry {
-        formula: "the-exchequer-tally",
-        repo: "ryanduguid/australian-accounting",
-        tag_prefix: "the-exchequer-tally/v",
-        asset_template: "the-exchequer-tally-{version}.tar.gz",
-        generated_archive: false,
-        requires_version: false,
-    },
+    release_asset(
+        "release-policy",
+        "ryanduguid/release-policy",
+        "v",
+        "release-policy-{version}.tar.gz",
+    ),
+    release_asset(
+        "review-ready-gate",
+        "ryanduguid/MonthEndgame",
+        "review-ready-gate/v",
+        "review-ready-gate-{version}.tar.gz",
+    ),
+    release_asset(
+        "solomons-sword",
+        "ryanduguid/australian-accounting",
+        "solomons-sword/v",
+        "solomons-sword-{version}.tar.gz",
+    ),
+    release_asset(
+        "tax-radar-au",
+        "ryanduguid/PaulGoodman",
+        "v",
+        "au-tax-legislation-corpus-builder-{version}.tar.gz",
+    ),
+    release_asset(
+        "the-exchequer-tally",
+        "ryanduguid/australian-accounting",
+        "the-exchequer-tally/v",
+        "the-exchequer-tally-{version}.tar.gz",
+    ),
 ];
 
 impl ManifestEntry {
@@ -186,4 +187,22 @@ pub fn format_manifest_tsv(entries: &[ManifestEntry]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::release_asset;
+
+    #[test]
+    fn release_asset_keeps_formula_tag_and_filename_independent() {
+        let entry = release_asset("cli", "owner/suite", "engine/v", "source-{version}.tar.gz");
+        assert_eq!(entry.formula, "cli");
+        assert!(!entry.requires_version);
+        assert_eq!(
+            entry.expected_release_url("1.2.3").as_deref(),
+            Some(
+                "https://github.com/owner/suite/releases/download/engine/v1.2.3/source-1.2.3.tar.gz"
+            )
+        );
+    }
 }
