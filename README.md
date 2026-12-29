@@ -85,11 +85,11 @@ brew test ryanduguid/tap/<formula>
 Codecov measures the Rust tools in `tools/ci-tools`. Homebrew checks each changed formula on Ubuntu and macOS.
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #440 (`52415236643`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52415236643) on `2026-12-29T00:15:01Z` (`main` at `e51dffa`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #442 (`52418962815`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52418962815) on `2026-12-29T00:41:39Z` (`main` at `cb264fb`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
-| `aasb-corpus` | 0.4.4 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `aasb-corpus` | 0.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `aus-accounting-mcp` | 1.0.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.3.7 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 2.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
