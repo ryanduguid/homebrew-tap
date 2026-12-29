@@ -102,20 +102,20 @@ brew test ryanduguid/tap/<formula>
 Codecov measures the Rust tools in `tools/ci-tools`. Homebrew checks each changed formula on Ubuntu and macOS.
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #442 (`52418962815`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52418962815) on `2026-12-29T00:41:39Z` (`main` at `cb264fb`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #448 (`52588078448`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52588078448) on `2026-12-29T18:40:25Z` (`main` at `1d19c80`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
 | `aasb-corpus` | 0.5.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `aus-accounting-mcp` | 1.0.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `australian-tax-calculators` | 2.3.7 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `australian-tax-calculators` | 2.3.8 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 2.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `ozzit` | 3.16.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
-| `release-policy` | 0.20.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `release-policy` | 0.21.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.5.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.1.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `tax-radar-au` | 0.18.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `the-exchequer-tally` | 1.0.3 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `the-exchequer-tally` | 1.0.4 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 <!-- tested-in-ci:end -->
 
 On a pull request, CI compares these rows with the latest completed run on `main` and does not verify the 'Last verified' line, so a citation that is stale, untrue or names a run that does not exist passes there; on pushes to `main`, CI checks that the citation names a real run and that the table lists that run's formulae and versions, so a citation naming no real run fails on `main` after the merge. Change the line only with `ci-table --write`.
