@@ -9,13 +9,26 @@
 
 <div align="center">
 
-[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml) [![ci-tools coverage](https://codecov.io/gh/ryanduguid/homebrew-tap/graph/badge.svg)](https://codecov.io/gh/ryanduguid/homebrew-tap) [![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md) [![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml) [![Codacy code quality](https://app.codacy.com/project/badge/Grade/901b0b01cbfd4e40a9389ff7dadd9c52)](https://app.codacy.com/gh/ryanduguid/homebrew-tap/dashboard)<br> [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/homebrew-tap.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/homebrew-tap) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17342/badge)](https://www.bestpractices.dev/projects/17342) [![dependency status](https://deps.rs/repo/github/ryanduguid/homebrew-tap/status.svg?path=tools/ci-tools)](https://deps.rs/repo/github/ryanduguid/homebrew-tap?path=tools/ci-tools) [![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
+[![Test Homebrew formulae](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/ci.yml)
+[![ci-tools coverage](https://codecov.io/gh/ryanduguid/homebrew-tap/graph/badge.svg)](https://codecov.io/gh/ryanduguid/homebrew-tap)
+[![Mutation score (formula validation)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2Fhomebrew-tap%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
+[![Codacy code quality](https://app.codacy.com/project/badge/Grade/901b0b01cbfd4e40a9389ff7dadd9c52)](https://app.codacy.com/gh/ryanduguid/homebrew-tap/dashboard)<br>
+[![SLSA build provenance](.github/assets/badges/slsa.svg)](https://github.com/ryanduguid/homebrew-tap/attestations)
+[![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/homebrew-tap.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/homebrew-tap)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17342/badge)](https://www.bestpractices.dev/projects/17342)
+[![CodeQL](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/homebrew-tap/actions/workflows/codeql.yml)
+[![dependency status](https://deps.rs/repo/github/ryanduguid/homebrew-tap/status.svg?path=tools/ci-tools)](https://deps.rs/repo/github/ryanduguid/homebrew-tap?path=tools/ci-tools)<br>
+[![licence: Apache-2.0](.github/assets/badges/licence.svg)](LICENSE)
 
 [Install](#install) · [Available formulae](#available-formulae) · [Tested in CI](#tested-in-ci) · [Maintenance](#maintenance) · [Licence](#licence)
 
 </div>
 
-Homebrew formulae and prebuilt bottles for tools published by Ryan Duguid.
+This Homebrew tap installs 10 open source command line tool packages on macOS and Linux, mostly for Australian accountants and developers. They cover tax and super calculations, Excel financial modelling, month-end and workpaper review, tax legislation and accounting standards search, a local accounting MCP server for AI assistants and release checks.
+
+- **One command each:** install by full name and Homebrew trusts only that formula.
+- **Tested:** CI audits and tests each formula on Ubuntu and macOS ([latest recorded run](#tested-in-ci)).
+- **Checked downloads:** `ozzit` has prebuilt bottles with build provenance; the other 9 build from source against a recorded SHA-256.
 
 ## Install
 
@@ -51,6 +64,10 @@ brew verify ryanduguid/tap/ozzit
 ```
 
 - **Source-only formulae**: Homebrew builds from the upstream source archive and checks its SHA-256 digest against the checksum recorded in the formula. A matching SHA-256 confirms the downloaded bytes match the formula's recorded digest; it is not a GitHub attestation check and does not independently establish the upstream archive's publisher identity.
+
+## When this tap fits
+
+Use it if you already manage tools with Homebrew and want these updated the same way. The source-only formulae take longer to install because Homebrew builds them with Rust. For Windows, or to avoid a build, check the tool's source repository in the table below for release downloads.
 
 ## Available formulae
 
