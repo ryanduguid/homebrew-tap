@@ -1,8 +1,8 @@
 class TheExchequerTally < Formula
   desc "Corporate tax, franking ledger and Division 203 review CLI"
   homepage "https://duguid.com.au/tools/company-tax-franking/"
-  url "https://github.com/ryanduguid/australian-accounting/releases/download/the-exchequer-tally/v1.0.3/the-exchequer-tally-1.0.3.tar.gz"
-  sha256 "3242bbb2c14541fd37f15291e8bc916bf73466226fb7545bb4943068ecf20eca"
+  url "https://github.com/ryanduguid/australian-accounting/releases/download/the-exchequer-tally/v1.0.4/the-exchequer-tally-1.0.4.tar.gz"
+  sha256 "547d3a5b0021f7252c73afc2bb04eab8c530be29314fb851c18b1a8b86c566ea"
   license "AGPL-3.0-or-later"
 
   depends_on "rust" => :build
