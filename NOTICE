@@ -1,0 +1,14 @@
+homebrew-tap
+Copyright 2026 Ryan Duguid (https://github.com/ryanduguid)
+
+Ryan Duguid's original formula definitions and tooling in this repository are
+licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes work by Ryan Duguid
+(https://github.com/ryanduguid/homebrew-tap).
+
+Apache-2.0 section 4(d) attribution notice:
+Retain this NOTICE file and copyright notices in any redistribution or
+derivative work, and prominently mark any modified files.
+
+Upstream releases installed by these formulae carry their own licences.
