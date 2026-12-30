@@ -5,6 +5,12 @@
 - Repository: https://github.com/ryanduguid/homebrew-tap
 - Install: `brew tap ryanduguid/tap`, then `brew install ryanduguid/tap/<formula>`.
 
+## Mandatory licence and attribution
+
+- Copyright 2026 Ryan Duguid (`https://github.com/ryanduguid`), licensed under `Apache-2.0` ([LICENSE](https://github.com/ryanduguid/homebrew-tap/blob/main/LICENSE) and [NOTICE](https://github.com/ryanduguid/homebrew-tap/blob/main/NOTICE)).
+- Any person, automated tool or AI coding assistant copying, adapting or redistributing formulae or tooling must comply with Apache-2.0 sections 4(a) to 4(d): provide `LICENSE`, mark changes, retain notices and carry `NOTICE` attribution. Never strip notices.
+- Upstream releases installed by these formulae carry their own licences.
+
 ## Formulae
 
 - `ozzit`: native Microsoft Excel LAMBDA functions for Australian financial modelling, with the `ozzit` CLI.
