@@ -102,7 +102,7 @@ brew test ryanduguid/tap/<formula>
 Codecov measures the Rust tools in `tools/ci-tools`. Homebrew checks each changed formula on Ubuntu and macOS.
 
 <!-- tested-in-ci:start -->
-Last verified against [`Test Homebrew formulae` run #462 (`52972964496`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52972964496) on `2026-12-31T13:27:05Z` (`main` at `42c2905`, event `push`, result `success`).
+Last verified against [`Test Homebrew formulae` run #465 (`52977393970`)](https://github.com/ryanduguid/homebrew-tap/actions/runs/52977393970) on `2026-12-31T13:58:22Z` (`main` at `11aad5b`, event `push`, result `success`).
 
 | Formula | Version | Audit | Test | Bottle |
 | --- | --- | --- | --- | --- |
@@ -110,7 +110,7 @@ Last verified against [`Test Homebrew formulae` run #462 (`52972964496`)](https:
 | `aus-accounting-mcp` | 1.0.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `australian-tax-calculators` | 2.3.8 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `monthly-close-control-plane` | 2.2.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
-| `ozzit` | 3.17.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
+| `ozzit` | 3.17.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | `arm64_tahoe`, `arm64_linux`, `x86_64_linux` (poured in CI) |
 | `release-policy` | 0.21.0 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `review-ready-gate` | 1.5.1 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
 | `solomons-sword` | 1.1.2 | Pass (Ubuntu, macOS) | Pass (Ubuntu, macOS) | Source only |
