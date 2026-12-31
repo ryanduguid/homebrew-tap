@@ -1,8 +1,8 @@
 class TaxRadarAu < Formula
   desc "Commonwealth tax legislation corpus builder and change-review queue CLIs"
   homepage "https://github.com/ryanduguid/PaulGoodman"
-  url "https://github.com/ryanduguid/PaulGoodman/releases/download/v0.18.0/au-tax-legislation-corpus-builder-0.18.0.tar.gz"
-  sha256 "35e175dfcde4ab54b44ad1f1c3e31f60680d53d4fa21117ca30035dfd5470236"
+  url "https://github.com/ryanduguid/PaulGoodman/releases/download/v0.19.0/au-tax-legislation-corpus-builder-0.19.0.tar.gz"
+  sha256 "4cbea6d5f2b9ef60aaebd1aac9c3629a5209bed149c32380a3ab59dfa7cb46f2"
   license "Apache-2.0"
 
   depends_on "rust" => :build
