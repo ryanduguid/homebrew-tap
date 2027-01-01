@@ -27,8 +27,16 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0
           fallback: none
+      - name: Get the shared score validator
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/release-policy
+          ref: 3b3bb43369bf1b820464b4201bd11b319ddf42c2
+          persist-credentials: false
+          path: .score-source
+          sparse-checkout: .github/mutation-score
       - name: Check the score adapter
-        run: cargo test --locked --manifest-path .github/mutation-score/Cargo.toml
+        run: cargo test --locked --manifest-path .score-source/.github/mutation-score/Cargo.toml
       - name: Measure formula validation
         working-directory: tools/ci-tools
         run: |
@@ -37,7 +45,7 @@ jobs:
           export PACKAGE='ci-tools' SOURCE='src/formula.rs'
           export SCOPE='formula validation'
           export WITNESS='invalid_formulas_raise'
-          tool="$GITHUB_WORKSPACE/.github/mutation-score"
+          tool="$GITHUB_WORKSPACE/.score-source/.github/mutation-score"
           out="$RUNNER_TEMP/measurement"
           [[ $out == /* && ! -e $out ]]
           [[ $GITHUB_SHA == "$(git rev-parse HEAD)" && $GITHUB_REPOSITORY == 'ryanduguid/homebrew-tap' ]]
