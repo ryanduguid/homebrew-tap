@@ -27,6 +27,17 @@ fn atc_formula_text() -> String {
 }
 
 #[test]
+fn aasb_uses_only_the_namespaced_workspace_release() {
+    let entry = bump::lookup("aasb-corpus").unwrap();
+    let old = "https://github.com/ryanduguid/aasb-corpus/releases/download/v0.5.0/aasb-corpus-0.5.0.tar.gz";
+    let new = "https://github.com/ryanduguid/PaulGoodman/releases/download/aasb-corpus/v0.5.1/aasb-corpus-0.5.1.tar.gz";
+    assert!(entry.validate_existing_url("0.5.0", old).is_err());
+    assert_eq!(entry.validate_existing_url("0.5.1", new), Ok(()));
+    assert!(entry.validate_bump_url("0.5.0", old).is_err());
+    assert_eq!(entry.validate_bump_url("0.5.1", new), Ok(()));
+}
+
+#[test]
 fn dry_run_validates_all_rust_formula_mappings() {
     let entries = bump::validate_manifest_dir(&repo_formula_dir()).expect("all mappings valid");
     assert_eq!(entries.len(), 10);
@@ -39,7 +50,7 @@ fn dry_run_validates_all_rust_formula_mappings() {
     let (res, stdout) = run(&["bump-manifest", "--check-dir", s(&repo_formula_dir())]);
     assert_eq!(res, Ok(()));
     assert_eq!(stdout.lines().count(), 10);
-    assert!(stdout.contains("aasb-corpus\tryanduguid/aasb-corpus\tv\tfalse"));
+    assert!(stdout.contains("aasb-corpus\tryanduguid/PaulGoodman\taasb-corpus/v\tfalse"));
     assert!(stdout.contains(
         "aus-accounting-mcp\tryanduguid/australian-accounting\taus-accounting-mcp/v\ttrue"
     ));
