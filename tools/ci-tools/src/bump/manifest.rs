@@ -50,8 +50,8 @@ pub const MANIFEST: [ManifestEntry; 10] = [
     ),
     release_asset(
         "aasb-corpus",
-        "ryanduguid/aasb-corpus",
-        "v",
+        "ryanduguid/PaulGoodman",
+        "aasb-corpus/v",
         "aasb-corpus-{version}.tar.gz",
     ),
     release_asset(

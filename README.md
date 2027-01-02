@@ -82,7 +82,7 @@ Use it if you already manage tools with Homebrew and want these updated the same
 | `monthly-close-control-plane` | `close-control` | Offline monthly close controls and review evidence CLI | [ryanduguid/MonthEndgame](https://github.com/ryanduguid/MonthEndgame/tree/main/packages/monthly-close-control-plane) |
 | `release-policy` | `release-policy` | Release and review policy validation and workflow initialisation CLI | [ryanduguid/release-policy](https://github.com/ryanduguid/release-policy) |
 | `tax-radar-au` | `tax-radar-au`, `fadden` | Provenance-first Commonwealth tax legislation corpus builder (`fadden`) and change-review queue (`tax-radar-au`), with a fabricated sample Act under `$(brew --prefix)/share/tax-radar-au` | [ryanduguid/PaulGoodman](https://github.com/ryanduguid/PaulGoodman) |
-| `aasb-corpus` | `aasb-corpus` | Offline CLI and SQLite FTS5 index for local Australian Accounting Standards (AASB) PDFs, with source hashes | [ryanduguid/aasb-corpus](https://github.com/ryanduguid/aasb-corpus) |
+| `aasb-corpus` | `aasb-corpus` | Offline CLI and SQLite FTS5 index for local Australian Accounting Standards (AASB) PDFs, with source hashes | [PaulGoodman/aasb-corpus](https://github.com/ryanduguid/PaulGoodman/tree/main/aasb-corpus) |
 
 ## Maintenance
 
